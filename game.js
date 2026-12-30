@@ -26,7 +26,7 @@ function setup(){
  server.z=serveSide*(L+.75);server.x*=.6;
  aim=pos(.12*W,-.7*L);fixedAim=false;rawAim=null;autoTarget=true;
  b={...pos(0,0),vx:0,vy:0,vz:0,ax:0};attach();drop=pos(b.x,b.z);
- clearInput();sound('ready');
+ clearInput();if(typeof netClearRemote==='function')netClearRemote();sound('ready');
 }
 function attach(){Object.assign(b,pos(server.x-.59*server.s,server.z-.36*server.s,1.23+.06*sin(clock*4)+tossForce*.17))}
 function act(p,m,t=.39){p.motion=m;p.pose=t}
@@ -139,7 +139,7 @@ function touch(p,k,target,power=0,bend=0,advance=0){
  else sec=(k==='dig'?1.29:1.63-.143*cut(hypot(p.vx,p.vz)/6))+(len>10?.16:0);
  sec=max(sec,dist(b,t)/(t.z*p.s<0?22.6:12));
  strike(t,sec,curve);
- p.assist=action==='set'&&last!==p&&last.s===p.s?last:null;
+ p.assist=action==='set'&&last&&last!==p&&last.s===p.s?last:null;
  action=serve?'serve':k;last=p;p.cd=.24;phase='live';
  if(!serve){p.stats[{bump:3,set:4,spike:1,block:2,dig:7}[k]]++}
  if(k!=='dig')act(p,air?'spike':action);
@@ -149,7 +149,7 @@ function touch(p,k,target,power=0,bend=0,advance=0){
 
 
 let serveGoal,jumpServe,called=false;
-const human=p=>p===me&&!auto,err=()=>[.58,.29,.13][diff];
+const human=p=>!auto&&(p===me||(typeof netIsHuman==='function'&&netIsHuman(p))),err=()=>[.58,.29,.13][diff];
 function attack(s){
  let best,value=-1;
  for(let i=0;i<4+diff*2;i++){
@@ -186,10 +186,10 @@ function planTeam(){
   r.goal=at;
   if(smash)target=attack(s);
   else{
-   partner=closest(ours.filter(p=>p!==r||n===1),p=>abs(p.z-s*(count===1?2.7:1.4))+max(0,p.down)*4+rand()*1.85-(count===2&&human(p)&&p.z<L*.89?3.02:0));
+   partner=closest(ours.filter(p=>p!==r||n===1),p=>abs(p.z-s*(count===1?2.7:1.4))+max(0,p.down)*4+rand()*1.85-(count===2&&human(p)&&p.z*p.s<L*.89?3.02:0));
    let x=cut(partner.x+rn()*.78,-W+.85,W-.85),z=count===1?2.45+rand()*.74:1.27+rand()*.81;
    if(n===1)x=cut(at.x*.74,-W+.9,W-.9);
-   else if(human(partner)){x=cut(partner.x+partner.vx*.28,-W+.4,W-.4);z=cut(partner.z-.75,1.35,L-.5)}
+   else if(human(partner)){x=cut(partner.x+partner.vx*.28,-W+.4,W-.4);z=cut(partner.z*partner.s-.75,1.35,L-.5)}
    target=pos(x,z*s);if(partner!==r)partner.goal=target;
   }
  }
@@ -239,12 +239,14 @@ function ai(p){
  else if(plan.count===2&&b.y<=2.02)touch(p,'set',t,.24)
 }
 function primary(on){
+ if(typeof online!=='undefined'&&online.mode==='guest'){netAction(0,on);return}
  if(phase==='serve'&&me===server){
   if(on){prep=true;tossForce=0}
   else if(prep){prep=false;toss()}
  }else{hold=on;if(on){left=.38;charge=.02}}
 }
 function secondary(on){
+ if(typeof online!=='undefined'&&online.mode==='guest'){netAction(3,on);return}
  guard=on;
  if(!on)return;
  if(me.y){right=.29;act(me,'block',.38)}
@@ -296,11 +298,11 @@ function tick(){
   }return
  }
  if(phase==='live'&&!plan)planTeam();
- if(!auto)controls();
+ if(!auto){controls();if(typeof netRemoteControls==='function')netRemoteControls()}
  for(let p of players)if(!human(p)&&phase!=='point')ai(p);
  spacing();
  if(phase==='serve'){
-  attach();if(clock>15&&!auto&&server===me)finish(-serveSide,'Hết giờ phát bóng');
+  attach();if(clock>15&&human(server))finish(-serveSide,'Hết giờ phát bóng');
  }else if(phase!=='point'){
   physics();if(trail.length===0||dist(trail.at(-1),b)+abs(b.y-trail.at(-1).y)>.073){trail.push({...b});if(trail.length>14)trail.shift()}
  }
@@ -480,7 +482,7 @@ function mannequin(kit){return {kit,ai:0,down:0,vx:0,vz:0,pose:0,y:0,step:0,wind
 const arenas=['Nhà thi đấu','Bãi biển','Sân trường','Hoàng hôn','Sân thượng','Đêm neon'];
 let cam=null;
 function camera(dt){
- let mode=settings.view,far=mode===1,high=mode===2,close=mode===3;
+ let mode=me.s<0?1:settings.view,far=mode===1,high=mode===2,close=mode===3;
  let x=far?0:cut(me.x*(close?.65:.4)+b.x*.225,-W,W);
  let z=far?L+11:high?L+6.6:max(L+3.92,me.z+(close?6.48:8.45),b.z+6.7);
  let y=far?10.9:high?14.9:close?5.58:7.6;
@@ -497,7 +499,7 @@ function camera(dt){
   aim=pos(cut(cam.x+(rawAim.x-640)*d/cam.f,-W-2,W+2),cut(cam.z-d*(cam.ca-r*cam.sa),-L-2,L+2));
  }
  if(autoTarget&&!fixedAim&&plan?.r===me&&plan.target)aim={...plan.target};
- if(autoTarget&&!fixedAim&&phase==='live'&&plan?.r!==me)aim=pos(0,-L*.68);
+ if(autoTarget&&!fixedAim&&phase==='live'&&plan?.r!==me)aim=pos(0,-me.s*L*.68);
 }
 function P(x,y,z){
  let h=cam.y-y,d=cam.z-z,k=cam.f/max(.12,d*cam.ca+h*cam.sa);
@@ -612,7 +614,7 @@ function drawBall(){
  }c.globalAlpha=1;
  }
  if(phase==='serve'&&server===me){
- for(let t=.05;t<.69;t+=.05){let [x,y,k]=P(b.x+.34*t,b.y+(9.25+tossForce*1.82)*t-g*t*t/2,b.z-.31*t);oval(x,y,k*.035,k*.035,white)}
+ for(let t=.05;t<.69;t+=.05){let [x,y,k]=P(b.x+.34*me.s*t,b.y+(9.25+tossForce*1.82)*t-g*t*t/2,b.z-.31*me.s*t);oval(x,y,k*.035,k*.035,white)}
  }
  oval(u,v,r+2.1,r+2.1,white);volley(u,v,r,spin);
  if(flash>0&&fx.length){
@@ -628,10 +630,10 @@ function frameScene(delta){
  let sorted=[{z:0,draw:net},...players.map(p=>({z:p.z,draw:()=>displayPlayer(p)}))];
  sorted.sort((a,b)=>a.z-b.z).forEach(o=>o.draw());
  drawBall();
- for(let p of players)if(p!==me&&p.s===1&&phase!=='point'){
+ for(let p of players)if(p!==me&&(p.s===me.s||p.online)&&phase!=='point'){
  let [x,y,s]=P(p.x,p.y+2.13,p.z);
  if(dist(p,me)<1.25||hypot(x-P(b.x,b.y,b.z)[0],y-P(b.x,b.y,b.z)[1])<56||y<105)continue;
- rect(x-39,y-11,78,22,'#ffffffdf',12);oval(x-28,y,10,10,green);txt(p.kit.num,x-28,y,11);txt(p.name+' CPU',x+9,y,11)
+ rect(x-39,y-11,78,22,'#ffffffdf',12);oval(x-28,y,10,10,green);txt(p.kit.num,x-28,y,11);txt(p.name+(p.online?'':' CPU'),x+9,y,11)
  }
 }
 
@@ -696,10 +698,10 @@ function home(){
  btn(114,388,453,88,'Vào sân',()=>scene='setup',blue,white,38,'play');
  btn(114,504,218,70,'Locker',openLocker,white,ink,26,'jersey');
  btn(349,504,218,70,'Cách chơi',()=>{previous=scene;scene='help'},white,ink,23,'help');
- txt('1v1    /    2v2    /    3v3    /    4v4',340,628,19,'#694311')
+ btn(114,595,453,65,'Multiplayer',netOpen,'#142c59',white,27)
 }
 function panel(x,y,w,h){rect(x,y+8,w,h,ink,32);rect(x,y,w,h,'#f6faff',32,ink,4)}
-function start(){save();scene='match';cam=null;statsOpen=false;newMatch()}
+function start(){if(online.mode==='guest'){netOpen();return}if(online.mode==='host'){netStart();return}save();scene='match';cam=null;statsOpen=false;newMatch()}
 function choose(x,y,w,h,t,yes,fn){let over=zone(x,y,w,h,fn,t);
  rect(x,y,w,h,yes?blue:over?'#daecff':white,14,yes?ink:'#d2dbec',yes?2.6:2);txt(t,x+w/2,y+h*.47,22,yes?white:ink)
 }
@@ -768,7 +770,7 @@ function locker(){
 
 
 let stick=null;
-function pause(){clearInput();statsOpen=false;stick=null;scene='pause'}
+function pause(){if(online.mode){netRelease();return}clearInput();statsOpen=false;stick=null;scene='pause'}
 function scoreLine(){
  rect(445,11,390,56,white,29,ink,3);
  for(let i of [0,1]){
@@ -784,7 +786,7 @@ function scoreLine(){
 function banner(t,y,bg=ink,fg=white,w=460){rect(640-w/2,y-23,w,46,bg,20);txt(t,640,y-2,20,fg)}
 function hud(){
  scoreLine();
- btn(1200,22,54,48,'',pause,white,ink,25,'pause');
+ btn(1200,22,54,48,'',()=>online.mode?netOpen():pause(),white,ink,25,'pause');
  if(!touchUI){
  let labels=[['Di chuyển','WASD'],['Đỡ / đập','Trái'],['Chuyền hai','E'],['Cứu / chắn','Phải'],['Nhảy','Space'],['Chạy','R'],['Góc nhìn','C'],['Thống kê','Tab']];
  labels.forEach(([t,k],i)=>{let y=445+i*32;txt(t,1184,y,15,white,'right',800,ink,3.8);rect(1193,y-12,67,25,'#ffffffed',9);txt(k,1226,y,15)})
@@ -816,7 +818,7 @@ function hud(){
 function statistics(ended){
  let w=920,H=290+players.length*36,x=180,y=(720-H)*.5;
  rect(0,0,1280,720,'#0f213699');panel(x,y,w,H);
- txt(ended?(sets[0]>sets[1]?'Chiến thắng!':'Đội khách thắng'):'Thống kê trận đấu',x+48,y+51,35,ink,'left');
+ txt(ended?(sets[idx(me.s)]>sets[1-idx(me.s)]?'Chiến thắng!':'Đội đối phương thắng'):'Thống kê trận đấu',x+48,y+51,35,ink,'left');
  txt(history.concat(!ended&&!wonSet?[score]:[]).map(a=>a.join(' – ')).join('    /    '),1052,y+51,27,blue,'right');
  let labels=['Điểm','Đập','Chắn','Đỡ','Chuyền','Kiến tạo','Ace','Cứu'];
  labels.forEach((t,i)=>txt(t,430+i*84,y+112,16));
@@ -828,7 +830,7 @@ function statistics(ended){
  if(ended){btn(335,y+H-91,285,57,'Về menu',exitGame);btn(656,y+H-91,285,57,'Chơi lại',start,blue,white)}
  else txt('Thả Tab để trở về trận đấu',640,y+H-62,18)
 }
-function exitGame(){clearInput();phase='menu';scene='home';save()}
+function exitGame(){if(online.mode||online.peer)netLeave(false);clearInput();phase='menu';scene='home';save()}
 function paused(){
  rect(0,0,1280,720,'#0d173b88');panel(420,88,440,538);
  txt('Tạm dừng',640,151,40);
@@ -871,6 +873,7 @@ function useAim(){
  if(!fixedAim){rawAim={x:mx,y:my};autoTarget=false}
 }
 function gameButton(k,on){
+ if(online.mode==='guest'){netAction(k,on);return}
  if(k===0)primary(on);
  else if(k===1){if(on&&!me.y&&me.down<=0)me.wind=.001;else if(!on&&me.wind>0)jump(me,me.wind)}
  else if(k===2){setting=on;if(on){setkey=.42;charge=.03}}
@@ -914,11 +917,11 @@ canvas.addEventListener('wheel',e=>{if(scene==='match'){e.preventDefault();zoom=
 let recent='';
 function key(e){
  let k=e.code,on=e.type==='keydown';
- if(e.metaKey||e.altKey||e.ctrlKey&&!['KeyW','KeyA','KeyS','KeyD','ControlLeft','ControlRight','Space','ShiftLeft','ShiftRight'].includes(k))return;
+ if(online.panel&&!online.panel.hidden){if(k==='Escape'&&on){netHide();e.preventDefault()}return}if(e.metaKey||e.altKey||e.ctrlKey&&!['KeyW','KeyA','KeyS','KeyD','ControlLeft','ControlRight','Space','ShiftLeft','ShiftRight'].includes(k))return;
  if(scene==='match'||['Space','Tab','ArrowUp','ArrowDown'].includes(k))e.preventDefault();
  if(e.repeat)return;
  if(k==='Escape'&&on){
- if(scene==='match')pause();else if(scene==='pause')scene='match';else if(scene==='help')scene=previous;else exitGame();return
+ if(scene==='match'){if(online.mode)netOpen();else pause()}else if(scene==='pause')scene='match';else if(scene==='help')scene=previous;else exitGame();return
  }
  if(scene!=='match'){
  if(on&&k==='Enter'){enableAudio();if(scene==='home')scene='setup';else if(scene==='setup'||scene==='end')start();else if(scene==='pause')scene='match';else if(scene==='help')scene=previous}
@@ -929,10 +932,10 @@ function key(e){
  if(act>=0)gameButton(act,on);
  if(!on)return;
  if(k==='KeyC'){settings.view=(settings.view+1)%4;save()}
- if(k==='KeyQ'){rawAim=null;fixedAim=false;autoTarget=true;aim=pos(0,-L*.72)}
+ if(k==='KeyQ'){rawAim=null;fixedAim=false;autoTarget=true;aim=pos(0,-me.s*L*.72)}
  if(k==='KeyM')fixedAim=!fixedAim;
  if(['KeyW','KeyS','KeyD','KeyA'].includes(k)){
-  if(recent===k&&elapsed-me.lastPress<.25)me.dash=.69;
+  if(recent===k&&elapsed-me.lastPress<.25){me.dash=.69;if(online.mode==='guest')netAction(4,true)}
   recent=k;me.lastPress=elapsed
  }
 }
@@ -945,14 +948,228 @@ function loop(now){
  if(scene==='home')home();else if(scene==='setup')setupScreen();else if(scene==='locker')locker();else if(scene==='help')help();else{
  if(scene==='match'){
  carry+=delta;
- while(carry>=dt){tick();carry-=dt}
+ while(carry>=dt){if(online.mode!=='guest')tick();carry-=dt}
  if(phase==='end')scene='end';
  }
  frameScene(delta);
  if(scene==='match')hud();else if(scene==='pause')paused();else statistics(true)
  }
- canvas.style.cursor=buttons.some(b=>b.over)?'pointer':scene==='match'?'crosshair':scene==='locker'&&mx<680&&mx>190?'grab':'default';
+ netFrame(now);canvas.style.cursor=buttons.some(b=>b.over)?'pointer':scene==='match'?'crosshair':scene==='locker'&&mx<680&&mx>190?'grab':'default';
  requestAnimationFrame(loop)
 }
 requestAnimationFrame(loop);
 
+
+/* Volley Club Online - protocol v1. Host owns rules, NPCs and physics. */
+const NET_VERSION=1, NET_PREFIX='volleyclub-v1-', NET_CDN='https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
+const online={mode:null,peer:null,conn:null,room:'',peers:new Map(),slot:0,started:false,panel:null,lastFrame:0,loading:false,status:'',seq:0,received:0};
+let netLoader;
+function netLoad(){
+ if(window.Peer)return Promise.resolve(window.Peer);
+ if(!netLoader)netLoader=new Promise((resolve,reject)=>{
+  const s=document.createElement('script');s.src=NET_CDN;s.async=true;
+  s.onload=()=>window.Peer?resolve(window.Peer):reject(Error('Không tải được PeerJS'));
+  s.onerror=()=>{s.remove();reject(Error('Kiểm tra kết nối Internet rồi thử lại.'))};
+  document.head.appendChild(s);
+ }).catch(e=>{netLoader=null;throw e});
+ return netLoader;
+}
+function netInput(){
+ return {keys:{},left:0,right:0,setkey:0,prep:false,tossForce:0,charge:0,hold:false,guard:false,setting:false,fixedAim:false,dirX:0,dirZ:0,rawAim:null,autoTarget:true,aim:null,events:[],at:performance.now()};
+}
+function netClearRemote(){if(online.mode==='host')for(const r of online.peers.values())r.input=netInput()}
+function netIsHuman(p){return online.mode==='host'&&[...online.peers.values()].some(r=>r.conn.open&&r.slot===p.ai)}
+function netSafeSend(conn,msg){if(conn?.open)try{conn.send(msg)}catch{}}
+const netCodes=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowLeft','ArrowDown','ArrowRight','KeyR','ShiftLeft','ShiftRight'];
+function netReadInput(r,m){
+ const state=r.input;state.at=performance.now();state.keys={};
+ for(const k of netCodes)state.keys[k]=!!m.keys?.[k];
+ state.dirX=cut(Number(m.dirX)||0,-1,1);state.dirZ=cut(Number(m.dirZ)||0,-1,1);
+ state.autoTarget=!!m.autoTarget;
+ if(m.aim&&Number.isFinite(m.aim.x)&&Number.isFinite(m.aim.z))state.aim=pos(cut(m.aim.x,-W-2,W+2),cut(m.aim.z,-L-2,L+2));
+}
+function netLocalInput(){return {keys,left,right,setkey,prep,tossForce,charge,hold,guard,setting,fixedAim,dirX,dirZ,rawAim,autoTarget,aim}}
+function netPutInput(v){({keys,left,right,setkey,prep,tossForce,charge,hold,guard,setting,fixedAim,dirX,dirZ,rawAim,autoTarget,aim}=v)}
+function netRemoteControls(){
+ if(online.mode!=='host'||phase==='point'||phase==='end')return;
+ const local=netLocalInput(),localMe=me;
+ try{
+  for(const r of online.peers.values()){
+   if(!r.conn.open)continue;
+   const p=players.find(p=>p.ai===r.slot);if(!p)continue;
+   if(performance.now()-r.input.at>1600){r.input=netInput();p.wind=0}
+   const state=r.input;me=p;netPutInput(state);
+   aim=state.aim||pos(0,-p.s*L*.68);
+   if(autoTarget)aim=plan?.r===p&&plan.target?{...plan.target}:pos(0,-p.s*L*.68);
+   for(const [k,on] of state.events.splice(0)){
+    if(phase==='point')break;
+    if(k===4){if(on)p.dash=.69}else gameButton(k,on);
+   }
+   if(phase!=='point')controls();
+   Object.assign(state,netLocalInput());
+   if(phase==='point')break;
+  }
+ }finally{me=localMe;netPutInput(local)}
+}
+function netAction(k,on){
+ if(online.mode!=='guest')return;
+ netSafeSend(online.conn,{t:'action',k,on});
+ // Visual charge indicator only. Host validates every contact.
+ if(k===0){if(phase==='serve'&&server===me)prep=on;else hold=on}
+ if(k===2)setting=on;if(k===3)guard=on;
+}
+function netRelease(){
+ clearInput();stick=null;active.clear();
+ if(online.mode==='guest')netSafeSend(online.conn,{t:'release'});
+}
+function netConfig(){return {n:settings.n,level:settings.level,arena:settings.arena,long:settings.long}}
+function netLobby(){
+ const roster=[{slot:0,name:online.savedName||'Chủ phòng'},...[...online.peers.values()].map(r=>({slot:r.slot,name:r.name}))];
+ const msg={t:'lobby',config:netConfig(),roster,started:online.started};
+ for(const r of online.peers.values())netSafeSend(r.conn,{...msg,slot:r.slot});
+ online.roster=roster;netRender();
+}
+function netSnap(){
+ const list=players.map(({assist,...p})=>p);
+ return {t:'state',seq:++online.seq,config:netConfig(),players:list,server:server.ai,last:last?.ai??null,
+  b,drop,spin,owner,hits,action,phase,age,clock,turns,serveSide,score,sets,history,reason,winner,wonSet,wonGame,fx,trail,flash,elapsed,
+  plan:plan?{...plan,r:plan.r?.ai??null,partner:plan.partner?.ai??null,wall:plan.wall?.ai??null}:null};
+}
+function netApply(m){
+ if(m.seq<=online.received||!Array.isArray(m.players)||!m.players.some(p=>p.ai===online.slot))return;
+ online.received=m.seq;
+ const first=!online.started||scene==='home'||scene==='setup'||!me||me.ai!==online.slot||m.elapsed<elapsed-.5;
+ const oldPhase=phase,oldAction=action,oldLast=last?.ai,oldAge=age;
+ Object.assign(settings,m.config);n=settings.n;diff=settings.level;W=[0,3.15,3.95,4.75,5.55][n];L=5.15+n*.79;
+ // Preserve display names, local camera and input. No guest simulation.
+ players=m.players;const by=id=>players.find(p=>p.ai===id)||null;
+ me=by(online.slot);me.name='Bạn';server=by(m.server);last=by(m.last);
+ ({b,drop,spin,owner,hits,action,phase,age,clock,turns,serveSide,score,sets,history,reason,winner,wonSet,wonGame,fx,trail,flash,elapsed}=m);
+ plan=m.plan?{...m.plan,r:by(m.plan.r),partner:by(m.plan.partner),wall:by(m.plan.wall)}:null;
+ auto=false;
+ if(first){cam=null;zoom=1;clearInput();aim=pos(0,-me.s*L*.68);rawAim=null;autoTarget=true;fixedAim=false;statsOpen=false;netHide();canvas.focus()}
+ if(!first){
+  if(phase==='point'&&oldPhase!=='point'){sound(winner===me.s?'win':'lose');netRelease()}
+  else if(phase==='serve'&&oldPhase!=='serve'){sound('ready');netRelease()}
+  else if(phase==='live'&&(oldAction!==action||oldLast!==last?.ai||age<oldAge-.16))sound(action);
+ }
+ online.started=true;scene=phase==='end'?'end':'match';
+}
+function netStart(){
+ if(online.mode!=='host')return;
+ if(!online.peers.size){online.status='Cần ít nhất 1 người bạn vào phòng.';netRender();return}
+ online.started=true;newMatch();me.online=true;me.name=online.savedName||'Chủ phòng';
+ for(const r of online.peers.values()){
+  const p=players.find(p=>p.ai===r.slot);
+  if(p){p.online=true;p.name=r.name;Object.assign(p.kit,r.kit||{});p.kit.top=p.s===1?outfit.top:(outfit.top===1?0:1)}
+ }
+ scene='match';cam=null;statsOpen=false;carry=0;netHide();canvas.focus();
+ const msg=netSnap();for(const r of online.peers.values())netSafeSend(r.conn,msg);
+}
+function netFrame(now){
+ if(!online.mode||now-online.lastFrame<50)return;
+ online.lastFrame=now;
+ if(online.mode==='host'&&online.started&&players&&(scene==='match'||scene==='end')){
+  const msg=netSnap();for(const r of online.peers.values())if((r.conn.bufferSize||0)<4)netSafeSend(r.conn,msg);
+ }else if(online.mode==='guest'&&online.started&&scene==='match'){
+  if(hold||setting)charge=cut(charge+.05*1.88);else charge=0;
+  if(prep)tossForce=cut(tossForce+.05*1.27);else tossForce=0;
+  if((online.conn?.bufferSize||0)<4)netSafeSend(online.conn,{t:'input',keys,dirX,dirZ,aim,autoTarget});
+ }
+}
+function netRoomCode(){const a=new Uint32Array(2);crypto.getRandomValues(a);return Array.from(a,v=>v.toString(36).padStart(7,'0')).join('').slice(0,9).toUpperCase()}
+function netName(s){return String(s||'Người chơi').trim().slice(0,14)||'Người chơi'}
+function netKit(s){const result={};for(const [k,max] of Object.entries({skin:5,hair:6,tone:11,face:2,trim:2,num:99,acc:2}))if(Number.isInteger(s?.[k])&&s[k]>=0&&s[k]<=max)result[k]=s[k];return result}
+function netFail(message){
+ netLeave();online.status=message;netOpen();
+}
+async function netConnect(host,code,name){
+ if(online.loading||online.mode)return;
+ online.loading=true;online.status='Đang kết nối…';netRender();
+ try{
+  const Peer=await netLoad();if(!online.loading)return;
+  online.room=host?netRoomCode():code;online.mode=host?'host':'guest';online.slot=0;online.received=0;online.started=false;
+  const peer=online.peer=host?new Peer(NET_PREFIX+online.room):new Peer();
+  const timeout=setTimeout(()=>{if(online.peer===peer&&online.loading)netFail('Kết nối quá lâu. Hãy thử lại.')},20000);
+  peer.on('error',e=>{if(online.peer===peer){clearTimeout(timeout);if(online.loading||e.type==='peer-unavailable')netFail(e.type==='peer-unavailable'?'Không tìm thấy phòng. Kiểm tra mã và người tạo phòng.':'Lỗi kết nối: '+e.type);else{online.status='Mạng tín hiệu bị gián đoạn.';netRender()}}});
+  peer.on('open',()=>{
+   if(online.peer!==peer)return;
+   if(host){clearTimeout(timeout);online.loading=false;online.status='Chia sẻ mã phòng cho bạn bè.';netLobby();return}
+   const conn=online.conn=peer.connect(NET_PREFIX+code,{reliable:true,serialization:'json'});
+   conn.on('open',()=>netSafeSend(conn,{t:'hello',v:NET_VERSION,name,kit:outfit}));
+   conn.on('data',m=>{
+    if(online.conn!==conn||!m||typeof m!=='object')return;
+    if(m.t==='reject'){clearTimeout(timeout);netFail(m.message);return}
+    if(m.t==='lobby'){
+     clearTimeout(timeout);online.loading=false;online.slot=m.slot;online.roster=m.roster;Object.assign(settings,m.config);
+     online.status=online.started?'Trận đang diễn ra.':'Đợi chủ phòng bắt đầu.';netRender();
+    }else if(m.t==='state')netApply(m);
+   });
+   conn.on('close',()=>{if(online.conn===conn)netFail('Chủ phòng đã rời hoặc mất kết nối.')});
+   conn.on('error',()=>{if(online.conn===conn)netFail('Không kết nối được với chủ phòng.')});
+  });
+  if(host)peer.on('connection',conn=>{
+   let r=null;
+   conn.on('data',m=>{
+    if(!m||typeof m!=='object')return;
+    if(!r&&m.t==='hello'){
+     const reject=message=>{netSafeSend(conn,{t:'reject',message});setTimeout(()=>conn.close(),800)};
+     if(m.v!==NET_VERSION)return reject('Hai người đang dùng phiên bản game khác nhau.');
+     if(online.started)return reject('Trận đấu đang diễn ra. Hãy tạo phòng mới.');
+     const slots=[4,1,5,2,6,3,7].filter(i=>i%4<settings.n&&!Array.from(online.peers.values()).some(r=>r.slot===i));
+     if(!slots.length)return reject('Phòng đã đầy.');
+     r={conn,slot:slots[0],name:netName(m.name),kit:netKit(m.kit),input:netInput()};online.peers.set(conn.peer,r);netLobby();
+    }else if(r&&online.started){
+     if(m.t==='input')netReadInput(r,m);
+     if(m.t==='action'&&Number.isInteger(m.k)&&m.k>=0&&m.k<=4&&typeof m.on==='boolean'&&r.input.events.length<32){r.input.events.push([m.k,m.on]);r.input.at=performance.now()}
+     if(m.t==='release'){r.input=netInput();const p=players.find(p=>p.ai===r.slot);if(p)p.wind=0}
+    }
+   });
+   conn.on('close',()=>{if(!r||online.peers.get(conn.peer)!==r)return;online.peers.delete(conn.peer);if(online.started){const p=players.find(p=>p.ai===r.slot);if(p){p.online=false;p.name='NPC '+(p.i+1);p.wind=0}}netLobby()});
+  });
+ }catch(e){netFail(e.message||'Không thể tạo kết nối.')}
+}
+function netLeave(home=true){
+ const peer=online.peer,conn=online.conn;online.peer=online.conn=null;online.mode=null;online.started=false;online.loading=false;online.roster=[];online.room='';online.status='';online.peers.clear();online.received=0;
+ try{conn?.close();peer?.destroy()}catch{}
+ netHide();if(home){clearInput();phase='menu';scene='home';canvas.focus()}
+}
+function netHide(){if(online.panel)online.panel.hidden=true}
+function netOpen(){
+ enableAudio();if(online.started)netRelease();
+ if(!online.panel){
+  const style=document.createElement('style');style.textContent=
+   '#vc-online[hidden]{display:none!important}#vc-online{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;background:#08152cbe;font:600 15px system-ui;color:#142044;touch-action:auto;user-select:text;padding:16px}#vc-online .box{background:#f7fbff;border:3px solid #17254d;box-shadow:0 9px #111d39;border-radius:24px;padding:22px;width:min(480px,100%);max-height:90vh;overflow:auto}#vc-online h2{margin:0 0 12px;font-size:25px}#vc-online p{margin:8px 0;line-height:1.5}#vc-online input,#vc-online select,#vc-online button{font:inherit;border:2px solid #c6d0e1;border-radius:10px;padding:10px;margin:4px 0;width:100%;color:inherit;background:white}#vc-online button{cursor:pointer;border-color:#142044;font-weight:800}#vc-online .blue{background:#1677ff;color:white}#vc-online small{display:block;color:#63728b}#vc-online .code{font:900 25px monospace;letter-spacing:3px;text-align:center;color:#1459b6}#vc-online .row{display:flex;gap:8px}';
+  document.head.appendChild(style);online.panel=document.createElement('section');online.panel.id='vc-online';document.body.appendChild(online.panel);
+  online.panel.addEventListener('keydown',e=>{if(e.key==='Escape'){netHide();e.preventDefault()}e.stopPropagation()});online.panel.addEventListener('keyup',e=>e.stopPropagation());
+ }
+ online.panel.hidden=false;netRender();
+}
+function netRender(){
+ if(!online.panel||online.panel.hidden)return;
+ const box=document.createElement('div');box.className='box';
+ function node(tag,t,parent=box){const e=document.createElement(tag);if(t!=null)e.textContent=t;parent.appendChild(e);return e}
+ function button(t,fn,primary=false,parent=box){let e=node('button',t,parent);if(primary)e.className='blue';e.onclick=fn;return e}
+ node('h2','Multiplayer');
+ if(online.status)node('p',online.status);
+ if(online.loading){button('Hủy kết nối',()=>{netLeave();netOpen()});online.panel.replaceChildren(box);return}
+ if(!online.mode){
+  node('small','Tên trong phòng');let name=node('input');name.placeholder='Tên của bạn';name.maxLength=14;name.value=online.savedName||'Người chơi';
+  node('small','Số người mỗi đội');let select=node('select');for(let i=1;i<=4;i++){let opt=node('option',i+' vs '+i,select);opt.value=i}select.value=settings.n;
+  node('small','Sân đấu và độ khó dùng tùy chọn trận offline gần nhất.');
+  button('Tạo phòng',()=>{online.savedName=netName(name.value);settings.n=+select.value;netConnect(true,'',name.value)},true);
+  node('small','Hoặc nhập mã phòng đã nhận');let code=node('input');code.placeholder='MÃ PHÒNG';code.maxLength=9;code.autocapitalize='characters';
+  button('Vào phòng',()=>{let value=code.value.trim().toUpperCase();if(!/^[A-Z0-9]{9}$/.test(value)){online.status='Mã phòng gồm 9 chữ và số.';netRender();return}online.savedName=name.value;netConnect(false,value,name.value)},true);
+  button('Quay lại',netHide);
+ }else{
+  node('small','Mã phòng');let e=node('p',online.room);e.className='code';button('Sao chép mã',async()=>{try{await navigator.clipboard.writeText(online.room);online.status='Đã sao chép mã.';netRender()}catch{online.status='Hãy chọn và sao chép mã phía trên.';netRender()}});
+  node('p',settings.n+'v'+settings.n+' · '+(online.roster?.length||1)+' / '+(settings.n*2)+' người');
+  (online.roster||[]).forEach(r=>node('p',(r.slot===online.slot?'● ':'○ ')+r.name+' · '+(r.slot<4?'Chủ nhà':'Khách')));
+  node('small','Vị trí còn trống do NPC điều khiển.');
+  if(online.mode==='host'&&(!online.started||scene==='end'))button(online.started?'Chơi lại':'Bắt đầu trận',netStart,true);
+  if(online.started)button('Tiếp tục xem trận',()=>{netHide();canvas.focus()});
+  else if(online.mode==='guest')node('p','Chủ phòng sẽ bắt đầu trận đấu.');
+  button('Rời phòng',()=>netLeave());
+ }
+ online.panel.replaceChildren(box);
+}
