@@ -2217,7 +2217,7 @@ function netRender(){
   BallPhysics.visualV42 = true;
 
   const HEIGHT = 0.92;
-  const NOTE = "V4.7.1 · Ẩn bảng thể lực, bỏ va chạm đầu";
+  const NOTE = "V4.8 · Chọn đội Multiplayer";
 ;(() => {
   // ===== SOFT BALL V4.3 =====
 
@@ -3943,6 +3943,835 @@ function netRender(){
       rect = drawRect;
       txt = drawText;
     }
+  };
+
+})();
+
+
+// ===== VOLLEY CLUB V4.8 =====
+// MULTIPLAYER TEAM SELECTION
+
+;(() => {
+  if (BallPhysics.v48) return;
+  BallPhysics.v48 = true;
+
+  const TEAM_VERSION = 5;
+
+  const sideOf = slot => slot < 4 ? 1 : -1;
+
+  const teamName = s =>
+    s === 1 ? 'Chủ nhà' : 'Khách';
+
+  // ===== QUẢN LÝ ĐỘI HÌNH =====
+
+  function roster() {
+    return [
+      {
+        slot: online.slot,
+        name: online.savedName || 'Chủ phòng',
+        host: true
+      },
+      ...[...online.peers.values()].map(r => ({
+        slot: r.slot,
+        name: r.name,
+        host: false
+      }))
+    ];
+  }
+
+  function freeSlot(s) {
+    const used = new Set(
+      roster().map(r => r.slot)
+    );
+
+    const start = s === 1 ? 0 : 4;
+
+    for (let i = 0; i < settings.n; i++) {
+      if (!used.has(start + i))
+        return start + i;
+    }
+
+    return -1;
+  }
+
+  function joinSlot() {
+    const list = roster();
+
+    const a = list.filter(
+      r => r.slot < 4
+    ).length;
+
+    const b = list.length - a;
+
+    const preferred =
+      a < b ? 1 :
+      b < a ? -1 :
+      -sideOf(online.slot);
+
+    const first = freeSlot(preferred);
+
+    return first >= 0
+      ? first
+      : freeSlot(-preferred);
+  }
+
+  // ===== CHỌN ĐỘI =====
+
+  function selectSide(s, remote = null) {
+    if (s !== 1 && s !== -1) return;
+    if (online.mode !== 'host') return;
+
+    const tell = msg => {
+      if (remote) {
+        netSafeSend(remote.conn, {
+          t: 'notice',
+          message: msg
+        });
+      } else {
+        online.status = msg;
+        netRender();
+      }
+    };
+
+    if (online.started) {
+      return tell(
+        'Hãy đợi đến khi trận kết thúc.'
+      );
+    }
+
+    const current = remote
+      ? remote.slot
+      : online.slot;
+
+    if (sideOf(current) === s) return;
+
+    const slot = freeSlot(s);
+
+    if (slot < 0) {
+      return tell(
+        'Đội ' + teamName(s) + ' đã đầy.'
+      );
+    }
+
+    if (remote) {
+      remote.slot = slot;
+      remote.input = netInput();
+    } else {
+      online.slot = slot;
+    }
+
+    online.status = 'Đã cập nhật đội hình.';
+
+    netLobby();
+  }
+
+  // ===== ĐỒNG BỘ PHÒNG CHỜ =====
+
+  netLobby = function () {
+    const list = roster();
+
+    online.roster = list;
+
+    for (const r of online.peers.values()) {
+      netSafeSend(r.conn, {
+        t: 'lobby',
+        config: netConfig(),
+        roster: list,
+        started: online.started,
+        slot: r.slot
+      });
+    }
+
+    netRender();
+  };
+
+  // ===== KẾT NỐI MULTIPLAYER =====
+
+  netConnect = async function (host, code, name) {
+    if (online.loading || online.mode) return;
+
+    online.loading = true;
+    online.status = 'Đang kết nối…';
+
+    netRender();
+
+    try {
+      const Peer = await netLoad();
+
+      if (!online.loading) return;
+
+      online.room = host ? netRoomCode() : code;
+      online.mode = host ? 'host' : 'guest';
+      online.slot = 0;
+      online.received = 0;
+      online.started = false;
+      online.roster = [];
+
+      const peer = online.peer = host
+        ? new Peer(NET_PREFIX + online.room)
+        : new Peer();
+
+      const timeout = setTimeout(() => {
+        if (
+          online.peer === peer &&
+          online.loading
+        ) {
+          netFail('Kết nối quá lâu. Hãy thử lại.');
+        }
+      }, 20000);
+
+      peer.on('error', e => {
+        if (online.peer !== peer) return;
+
+        clearTimeout(timeout);
+
+        if (
+          online.loading ||
+          e.type === 'peer-unavailable'
+        ) {
+          netFail(
+            e.type === 'peer-unavailable'
+              ? 'Không tìm thấy phòng.'
+              : 'Lỗi kết nối: ' + e.type
+          );
+        } else {
+          online.status =
+            'Mạng tín hiệu bị gián đoạn.';
+
+          netRender();
+        }
+      });
+
+      peer.on('open', () => {
+        if (online.peer !== peer) return;
+
+        if (host) {
+          clearTimeout(timeout);
+
+          online.loading = false;
+
+          online.status =
+            'Chia sẻ mã phòng cho bạn bè.';
+
+          netLobby();
+          return;
+        }
+
+        const conn = online.conn = peer.connect(
+          NET_PREFIX + code,
+          {
+            reliable: true,
+            serialization: 'json'
+          }
+        );
+
+        conn.on('open', () => {
+          netSafeSend(conn, {
+            t: 'hello',
+            v: TEAM_VERSION,
+            name,
+            kit: outfit
+          });
+        });
+
+        conn.on('data', m => {
+          if (
+            online.conn !== conn ||
+            !m ||
+            typeof m !== 'object'
+          ) return;
+
+          if (m.t === 'reject') {
+            clearTimeout(timeout);
+            netFail(m.message);
+            return;
+          }
+
+          if (m.t === 'notice') {
+            online.status = m.message;
+            netRender();
+            return;
+          }
+
+          if (m.t === 'lobby') {
+            clearTimeout(timeout);
+
+            const backToLobby =
+              online.started && !m.started;
+
+            online.loading = false;
+            online.slot = m.slot;
+            online.roster = m.roster;
+
+            Object.assign(settings, m.config);
+
+            if (backToLobby) {
+              online.started = false;
+              phase = 'menu';
+              scene = 'home';
+
+              clearInput();
+              netOpen();
+            }
+
+            online.status = m.started
+              ? 'Trận đang diễn ra.'
+              : 'Chọn đội và chờ chủ phòng bắt đầu.';
+
+            netRender();
+
+          } else if (m.t === 'state') {
+            netApply(m);
+          }
+        });
+
+        conn.on('close', () => {
+          if (online.conn === conn) {
+            netFail(
+              'Chủ phòng đã rời hoặc mất kết nối.'
+            );
+          }
+        });
+
+        conn.on('error', () => {
+          if (online.conn === conn) {
+            netFail(
+              'Không kết nối được với chủ phòng.'
+            );
+          }
+        });
+      });
+
+      // ===== HOST NHẬN NGƯỜI CHƠI =====
+
+      if (host) {
+        peer.on('connection', conn => {
+          if (online.peer !== peer) return;
+
+          let r = null;
+
+          conn.on('data', m => {
+            if (
+              online.peer !== peer ||
+              !m ||
+              typeof m !== 'object'
+            ) return;
+
+            if (!r && m.t === 'hello') {
+              const reject = message => {
+                netSafeSend(conn, {
+                  t: 'reject',
+                  message
+                });
+
+                setTimeout(
+                  () => conn.close(),
+                  800
+                );
+              };
+
+              if (m.v !== TEAM_VERSION) {
+                return reject(
+                  'Hãy cập nhật cả hai máy lên V4.8.'
+                );
+              }
+
+              if (online.started)
+                return reject('Trận đang diễn ra.');
+
+              const slot = joinSlot();
+
+              if (slot < 0)
+                return reject('Phòng đã đầy.');
+
+              r = {
+                conn,
+                slot,
+                name: netName(m.name),
+                kit: netKit(m.kit),
+                input: netInput()
+              };
+
+              online.peers.set(conn.peer, r);
+
+              netLobby();
+              return;
+            }
+
+            if (
+              !r ||
+              online.peers.get(conn.peer) !== r
+            ) return;
+
+            if (m.t === 'team') {
+              selectSide(m.side, r);
+              return;
+            }
+
+            if (!online.started) return;
+
+            if (m.t === 'input')
+              netReadInput(r, m);
+
+            if (
+              m.t === 'action' &&
+              Number.isInteger(m.k) &&
+              m.k >= 0 &&
+              m.k <= 4 &&
+              typeof m.on === 'boolean' &&
+              r.input.events.length < 32
+            ) {
+              r.input.events.push([m.k, m.on]);
+              r.input.at = performance.now();
+            }
+
+            if (m.t === 'release') {
+              r.input = netInput();
+
+              const p = players.find(
+                p => p.ai === r.slot
+              );
+
+              if (p) p.wind = 0;
+            }
+          });
+
+          conn.on('close', () => {
+            if (
+              !r ||
+              online.peers.get(conn.peer) !== r
+            ) return;
+
+            online.peers.delete(conn.peer);
+
+            if (online.started) {
+              const p = players.find(
+                p => p.ai === r.slot
+              );
+
+              if (p) {
+                p.online = false;
+                p.name = 'NPC ' + (p.i + 1);
+                p.wind = 0;
+              }
+            }
+
+            netLobby();
+          });
+        });
+      }
+
+    } catch (e) {
+      netFail(
+        e.message || 'Không thể tạo kết nối.'
+      );
+    }
+  };
+
+  // ===== BẮT ĐẦU TRẬN ĐÚNG ĐỘI =====
+
+  netStart = function () {
+    if (online.mode !== 'host') return;
+
+    if (!online.peers.size) {
+      online.status =
+        'Cần ít nhất 1 người bạn vào phòng.';
+
+      netRender();
+      return;
+    }
+
+    online.started = true;
+
+    newMatch();
+
+    const first = me;
+
+    const host = players.find(
+      p => p.ai === online.slot
+    ) || first;
+
+    if (host !== first) {
+      first.name = 'NPC ' + (first.i + 1);
+      first.kit = { ...looks[0] };
+      first.online = false;
+    }
+
+    me = host;
+    me.kit = { ...outfit };
+    me.online = true;
+    me.name = online.savedName || 'Chủ phòng';
+
+    for (const r of online.peers.values()) {
+      const p = players.find(
+        p => p.ai === r.slot
+      );
+
+      if (p) {
+        p.online = true;
+        p.name = r.name;
+
+        Object.assign(p.kit, r.kit || {});
+      }
+
+      r.input = netInput();
+    }
+
+    clearInput();
+
+    aim = pos(0, -me.s * L * .68);
+    rawAim = null;
+    autoTarget = true;
+    fixedAim = false;
+
+    scene = 'match';
+    cam = null;
+    statsOpen = false;
+    carry = 0;
+
+    netHide();
+    canvas.focus();
+
+    const msg = netSnap();
+
+    for (const r of online.peers.values())
+      netSafeSend(r.conn, msg);
+  };
+
+  // ===== ĐIỀU KHIỂN KHI ĐỔI ĐỘI =====
+
+  const controlBefore = controls;
+
+  controls = function () {
+    if (
+      online.mode !== 'host' ||
+      me.ai !== online.slot ||
+      me.s > 0
+    ) {
+      return controlBefore();
+    }
+
+    const saved = keys;
+    const sx = dirX;
+    const sz = dirZ;
+
+    const flipped = { ...keys };
+
+    for (const [a, b] of [
+      ['KeyA', 'KeyD'],
+      ['KeyW', 'KeyS'],
+      ['ArrowLeft', 'ArrowRight'],
+      ['ArrowUp', 'ArrowDown']
+    ]) {
+      flipped[a] = saved[b];
+      flipped[b] = saved[a];
+    }
+
+    keys = flipped;
+    dirX = -sx;
+    dirZ = -sz;
+
+    try {
+      return controlBefore();
+    } finally {
+      if (keys === flipped) {
+        keys = saved;
+        dirX = sx;
+        dirZ = sz;
+      }
+    }
+  };
+
+  const setupBefore = setup;
+
+  setup = function () {
+    const result = setupBefore();
+
+    if (
+      online.mode === 'host' &&
+      me?.s < 0
+    ) {
+      aim = pos(0, -me.s * L * .68);
+    }
+
+    return result;
+  };
+
+  // ===== CHỌN LẠI ĐỘI SAU TRẬN =====
+
+  const startBefore = start;
+
+  start = function () {
+    if (
+      online.mode === 'host' &&
+      scene === 'end'
+    ) {
+      return netOpen();
+    }
+
+    return startBefore();
+  };
+
+  function reopenLobby() {
+    if (
+      online.mode !== 'host' ||
+      scene !== 'end'
+    ) return;
+
+    online.started = false;
+
+    phase = 'menu';
+    scene = 'home';
+
+    clearInput();
+
+    online.status =
+      'Chọn lại đội cho trận tiếp theo.';
+
+    netLobby();
+    netOpen();
+  }
+
+  // ===== GIAO DIỆN PHÒNG CHỌN ĐỘI =====
+
+  const renderBefore = netRender;
+
+  netRender = function () {
+    if (
+      !online.panel ||
+      online.panel.hidden
+    ) return;
+
+    if (
+      !online.mode ||
+      online.loading
+    ) return renderBefore();
+
+    const box = document.createElement('div');
+
+    box.className = 'box';
+
+    function node(tag, label, parent = box) {
+      const e = document.createElement(tag);
+
+      if (label != null)
+        e.textContent = label;
+
+      parent.appendChild(e);
+
+      return e;
+    }
+
+    function btn(
+      label,
+      fn,
+      parent = box,
+      primary = false
+    ) {
+      const e = node(
+        'button', label, parent
+      );
+
+      if (primary)
+        e.className = 'blue';
+
+      e.onclick = fn;
+
+      return e;
+    }
+
+    node('h2', 'Multiplayer');
+
+    if (online.status)
+      node('p', online.status);
+
+    node('small', 'Mã phòng');
+
+    node('p', online.room).className = 'code';
+
+    btn('Sao chép mã', async () => {
+      try {
+        await navigator.clipboard.writeText(
+          online.room
+        );
+
+        online.status = 'Đã sao chép mã.';
+
+      } catch {
+        online.status =
+          'Hãy sao chép mã ở phía trên.';
+      }
+
+      netRender();
+    });
+
+    const list = online.roster || [];
+
+    const current = sideOf(online.slot);
+
+    node(
+      'p',
+      settings.n + 'v' + settings.n +
+      ' · ' + list.length +
+      '/' + (settings.n * 2) + ' người'
+    );
+
+    const row = node('div');
+
+    row.className = 'row';
+
+    // Hai đội
+
+    for (const s of [1, -1]) {
+      const members = list.filter(
+        r => sideOf(r.slot) === s
+      );
+
+      const team = node('div', null, row);
+
+      Object.assign(team.style, {
+        flex: '1',
+        minWidth: '0',
+        padding: '10px',
+
+        border:
+          '2px solid ' +
+          (
+            current === s
+              ? '#1677ff'
+              : '#d4dce8'
+          ),
+
+        borderRadius: '12px',
+
+        background:
+          s === 1
+            ? '#d9f9e8'
+            : '#ffe0ef'
+      });
+
+      node(
+        'strong',
+        teamName(s) +
+        ' · ' + members.length +
+        '/' + settings.n,
+        team
+      );
+
+      for (let i = 0; i < settings.n; i++) {
+        const slot =
+          (s === 1 ? 0 : 4) + i;
+
+        const r = members.find(
+          x => x.slot === slot
+        );
+
+        node(
+          'p',
+          r
+            ? (
+                slot === online.slot
+                  ? '● '
+                  : ''
+              ) +
+              r.name +
+              (r.host ? ' ♛' : '')
+            : 'NPC ' + (i + 1),
+          team
+        );
+      }
+
+      if (!online.started) {
+        const full =
+          members.length >= settings.n;
+
+        const choice = btn(
+          current === s
+            ? 'Đã chọn'
+            : full
+              ? 'Đội đã đầy'
+              : 'Chọn đội',
+
+          () => {
+            if (online.mode === 'host') {
+              selectSide(s);
+            } else {
+              netSafeSend(online.conn, {
+                t: 'team',
+                side: s
+              });
+            }
+          },
+
+          team,
+
+          current === s
+        );
+
+        choice.disabled =
+          current === s || full;
+
+        choice.style.opacity =
+          choice.disabled ? '.72' : '1';
+      }
+    }
+
+    node(
+      'small',
+      'Vị trí còn trống do NPC điều khiển.'
+    );
+
+    if (
+      online.mode === 'host' &&
+      !online.started
+    ) {
+      const startButton = btn(
+        'Bắt đầu trận',
+        netStart,
+        box,
+        true
+      );
+
+      startButton.disabled =
+        !online.peers.size;
+    }
+
+    if (
+      online.mode === 'host' &&
+      scene === 'end'
+    ) {
+      btn(
+        'Chọn lại đội',
+        reopenLobby,
+        box,
+        true
+      );
+
+      btn('Chơi lại', netStart);
+    }
+
+    if (online.started) {
+      btn(
+        'Tiếp tục xem trận',
+        () => {
+          netHide();
+          canvas.focus();
+        }
+      );
+
+    } else if (online.mode === 'guest') {
+      node(
+        'small',
+        'Đợi chủ phòng bắt đầu trận đấu.'
+      );
+    }
+
+    btn(
+      'Rời phòng',
+      () => netLeave()
+    );
+
+    online.panel.replaceChildren(box);
   };
 
 })();
