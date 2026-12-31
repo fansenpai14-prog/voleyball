@@ -6185,3 +6185,222 @@ function netRender(){
     }
   };
 })();
+
+
+// Volley Club V4.15 | Tùy chọn Multiplayer. Dán vào cuối game.js V4.14.
+;(() => {
+  if (BallPhysics.v415) return;
+  BallPhysics.v415 = true;
+
+  const offline = finish;
+  finish = function (s, msg) {
+    if (!online.mode) return offline(s, msg);
+    if (online.mode !== 'host' || phase === 'point' || phase === 'end') return;
+
+    const i = idx(s);
+    winner = s;
+    reason = msg;
+    phase = 'point';
+    clock = 0;
+    score[i]++;
+
+    if (last && last.s === s) {
+      last.stats[0]++;
+      if (action === 'serve') last.stats[6]++;
+      if (action === 'spike' && last.assist) last.assist.stats[5]++;
+    }
+    if (serveSide !== s) {
+      turns[i] = (turns[i] + 1) % n;
+      serveSide = s;
+    }
+
+    wonSet = score[i] >= (bo3 ? 15 : 5);
+    if (wonSet) {
+      sets[i]++;
+      history.push([...score]);
+      wonGame = sets[i] >= (bo3 ? 2 : 1);
+    }
+    sound(s === me.s ? 'win' : 'lose');
+    clearInput();
+  };
+
+  // Lựa chọn của phòng độc lập với cấu hình offline.
+  const levels = ['Dễ','Vừa','Khó'];
+  const formats = ['Nhanh · 5 điểm','BO3 · 15 điểm/set'];
+  let bo3 = true, form = null, saved = null;
+  const current = () => ({n:settings.n,level:settings.level,arena:settings.arena});
+  const keep = () => { if (!saved) saved = {...current(),long:settings.long}; };
+
+  Object.defineProperty(settings,'vcBO3',{
+    configurable:true, enumerable:false,
+    get:()=>bo3,
+    set:value=>{
+      if (online.mode==='guest' && typeof value==='boolean') bo3=value;
+    }
+  });
+  const config = netConfig, connect = netConnect, leave = netLeave, save0 = save;
+  netConfig = function () {
+    const data=config();
+    delete data.long;
+    data.vcBO3=bo3;
+    return data;
+  };
+  netConnect = function (...args) {
+    keep();
+    return connect(...args);
+  };
+  save = function () {
+    if (!saved) return save0();
+    const old=settings;
+    try {
+      settings={...old,...saved};
+      return save0();
+    } finally { settings=old; }
+  };
+  netLeave = function (...args) {
+    if (saved) Object.assign(settings,saved);
+    saved=null; form=null; bo3=true;
+    return leave(...args);
+  };
+
+  // Người chơi đổi quy mô vẫn ở cùng một đội.
+  function occupants() {
+    return [online,...Array.from(online.peers.values())];
+  }
+  function minSize() {
+    if (online.mode!=='host') return 1;
+    const all=occupants(), home=all.filter(p=>p.slot<4).length;
+    return max(1,home,all.length-home);
+  }
+  function pack(size) {
+    const all=occupants();
+    for (const base of [0,4]) {
+      const team=all.filter(p=>p.slot>=base && p.slot<base+4);
+      for (const p of team) {
+        if (p.slot<base+size) continue;
+        for (let i=base;i<base+size;i++) {
+          if (!team.some(q=>q.slot===i)) {p.slot=i;break;}
+        }
+      }
+    }
+  }
+  function editRoom(name) {
+    if (online.loading || online.started || online.mode==='guest') return;
+    const editing=online.mode==='host';
+    form={...current(),editing,bo3:editing?bo3:true};
+    if (!editing) online.savedName=netName(name);
+    netHide();buttons=[];scene='setup';canvas.focus();
+  }
+  function back() {
+    form=null; buttons=[];scene='home';netOpen();
+  }
+  function confirmRoom() {
+    if (!form || form.n<minSize() || online.loading || online.started) return;
+    const f=form;
+    if (f.editing ? online.mode!=='host' : !!online.mode) return;
+    keep();
+    Object.assign(settings,{n:f.n,level:f.level,arena:f.arena});
+    bo3=f.bo3;
+    form=null;buttons=[];scene='home';
+    if (f.editing) {
+      pack(f.n);
+      online.status='Đã cập nhật tùy chọn trận đấu.';
+      online.panel.hidden=false; netLobby();
+    } else {
+      online.panel.hidden=false;
+      netConnect(true,'',online.savedName);
+    }
+  }
+
+  const setup0=setupScreen;
+  setupScreen=function () {
+    if (!form && online.mode && !online.loading) {
+      if (online.mode==='host' && !online.started) editRoom();
+      else { scene='home'; netOpen(); return; }
+    }
+    if (!form) return setup0();
+    const f=form, least=minSize();
+    f.n=max(least,f.n);
+    backdrop();panel(177,35,926,636);
+    txt('Tùy chọn trận đấu',232,92,39,ink,'left');
+    txt('Multiplayer',1043,94,20,blue,'right');
+    function row(y,label,items,key,cols=items.length) {
+      txt(label,232,y+23,22,ink,'left');
+      items.forEach((v,i)=>{
+        const w=611/cols, x=443+(i%cols)*w, Y=y+floor(i/cols)*62;
+        const value=key==='n'?i+1:key==='bo3'?!!i:i;
+        if (key==='n' && value<least) {
+          rect(x,Y,w-10,51,'#e7ebf2',14,'#d2dbec',2);
+          txt(v,x+(w-10)/2,Y+24,21,'#758298');
+        } else choose(x,Y,w-10,51,v,f[key]===value,()=>{f[key]=value});
+      });
+    }
+    row(159,'Đội hình',['1v1','2v2','3v3','4v4'],'n');
+    if (least>1) txt('Cần ít nhất '+least+' chỗ mỗi đội',443,222,14,'#536b85','left',700);
+    row(236,'Độ khó NPC',levels,'level');
+    row(313,'Sân đấu',arenas,'arena',4);
+    row(450,'Thể thức',formats,'bo3');
+    txt(f.bo3?'Thắng 2 set để thắng trận. Chạm 15 điểm là thắng set.':
+      'Đội chạm 5 điểm trước thắng trận.',443,529,17,'#49607a','left',700);
+    btn(231,572,224,60,'Quay lại',back);
+    btn(657,572,384,60,f.editing?'Lưu tùy chọn':'Tạo phòng '+f.n+'v'+f.n,
+      confirmRoom,blue,white,27,'play');
+    txt('V4.15 · Multiplayer · Nhanh / BO3',1262,706,11,white,'right',700,ink,2.5);
+  };
+  window.addEventListener('keydown',e=>{
+    if (!form || scene!=='setup' || !['Escape','Enter'].includes(e.code)) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    if (!e.repeat) (e.code==='Escape'?back:confirmRoom)();
+  },true);
+
+  const lobby = netRender;
+  netRender = function () {
+    lobby();
+    const panel=online.panel;
+    if (!panel || panel.hidden || online.loading) return;
+    const box=panel.querySelector?.('.box');
+    if (!box) return;
+    const find=label=>Array.from(box.querySelectorAll('button')).find(b=>b.textContent===label);
+    if (!online.mode) {
+      const create=find('Tạo phòng'), select=box.querySelector('select');
+      if (!create || !select) return;
+      select.previousElementSibling?.remove();
+      select.nextElementSibling?.remove();
+      select.remove();
+      const name=box.querySelector('input');
+      create.onclick=()=>editRoom(name.value);
+      return;
+    }
+    const title=box.querySelector('h2');
+    if (!title) return;
+    const info=document.createElement('p');
+    info.textContent=settings.n+'v'+settings.n+' · NPC '+levels[settings.level]+
+      ' · '+arenas[settings.arena]+' · '+formats[Number(bo3)];
+    Object.assign(info.style,{color:'#254579',fontSize:'14px',lineHeight:'1.5'});
+    title.after(info);
+    if (online.mode==='host' && !online.started) {
+      const options=document.createElement('button');
+      options.textContent='Tùy chọn trận đấu';
+      options.onclick=()=>editRoom();
+      info.after(options);
+    }
+  };
+
+  const board = scoreLine;
+  scoreLine = function () {
+    if (!online.mode) return board();
+    const text = txt;
+    txt = function (label, x, y, ...args) {
+      if (x === 640 && y === 75) {
+        if (!bo3) return text('Nhanh · 5 điểm',640,75,14,white);
+        const set = history.length + (wonSet ? 0 : 1);
+        rect(504,64,272,24,'#111522',12);
+        return text('BO3   ·   Set ' + set + '   ·   ' +
+          sets.join(' – ') + '   ·   15 điểm',640,75,14,white);
+      }
+      if (label === 'HÒA ĐIỂM' || label === 'LỢI ĐIỂM') return;
+      return text(label,x,y,...args);
+    };
+    try { board(); } finally { txt = text; }
+  };
+})();
