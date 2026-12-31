@@ -4775,3 +4775,149 @@ function netRender(){
   };
 
 })();
+
+
+// ===== VOLLEY CLUB V4.9 =====
+
+;(() => {
+  if (BallPhysics.v49) return;
+  BallPhysics.v49 = true;
+
+  // ===== LUẬT PHÁT BÓNG 1 CHẠM =====
+
+  function serveFlight() {
+    return phase === 'live' &&
+           action === 'serve' &&
+           last;
+  }
+
+  const oldTouch = touch;
+
+  touch = function (p, k, ...args) {
+    if (
+      serveFlight() &&
+      p.s === last.s &&
+      k !== 'block' &&
+      age >= .075 &&
+      reachable(p, k)
+    ) {
+      finish(
+        -p.s,
+        'Lỗi phát bóng: chỉ được 1 chạm'
+      );
+
+      return true;
+    }
+
+    return oldTouch(p, k, ...args);
+  };
+
+  // Tránh va chạm thừa khi bóng vừa rời tay
+
+  const oldVolumes = playerVolumes;
+
+  playerVolumes = function () {
+    const parts = oldVolumes();
+
+    if (serveFlight() && age < .15) {
+      return parts.filter(
+        part => part.player !== last
+      );
+    }
+
+    return parts;
+  };
+
+  // Tính lỗi nếu bóng phát chạm lại người cùng đội
+
+  const oldCollision = ballCollision;
+
+  ballCollision = function (
+    kind, ball, part, speed
+  ) {
+    if (
+      kind === 'body' &&
+      serveFlight() &&
+      part?.player?.s === last.s &&
+      (part.player !== last || age >= .15)
+    ) {
+      finish(
+        -last.s,
+        'Lỗi phát bóng: chỉ được 1 chạm'
+      );
+
+      return;
+    }
+
+    return oldCollision(
+      kind, ball, part, speed
+    );
+  };
+
+  // ===== SHIFT CHẠY NƯỚC RÚT =====
+
+  const oldControls = controls;
+
+  controls = function () {
+    const saved = keys;
+
+    const mapped = {
+      ...saved,
+
+      KeyR: !!(
+        saved.ShiftLeft ||
+        saved.ShiftRight
+      ),
+
+      ShiftLeft: !!saved.KeyR,
+
+      ShiftRight: false
+    };
+
+    keys = mapped;
+
+    try {
+      return oldControls();
+    } finally {
+      if (keys === mapped)
+        keys = saved;
+    }
+  };
+
+  // ===== CẬP NHẬT HƯỚNG DẪN =====
+
+  const oldText = txt;
+
+  txt = function (label, x, y, ...args) {
+    if (
+      scene === 'match' &&
+      label === 'R' &&
+      x === 1226
+    ) {
+      label = 'Shift';
+    }
+
+    if (scene === 'help') {
+      if (label === 'Shift' && x === 252)
+        label = 'R';
+
+      if (label === 'R / nhấn đúp')
+        label = 'Shift / nhấn đúp';
+
+      if (
+        typeof label === 'string' &&
+        label.startsWith(
+          'Phát đứng bằng cách giữ trái lần nữa.'
+        )
+      ) {
+        label =
+          'Phát đứng: giữ trái lần nữa. ' +
+          'Đội phát chỉ 1 chạm. ' +
+          'Hết lực: nằm đến hết pha bóng.';
+      }
+    }
+
+    return oldText(label, x, y, ...args);
+  };
+
+})();
