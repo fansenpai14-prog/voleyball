@@ -6652,3 +6652,81 @@ function netRender(){
     };
   }
 })();
+
+
+// Volley Club V4.17 • Dán một lần vào cuối game.js sau V4.16
+;(() => {
+  if (BallPhysics.v417) return;
+  BallPhysics.v417 = true;
+
+  // Tô riêng phần nhân vật, giữ nguyên nền sân và ảnh gốc trong bộ nhớ.
+  const avatar0 = avatar;
+  const tintLayer = document.createElement('canvas');
+  tintLayer.width = tintLayer.height = 128;
+  const brush = tintLayer.getContext('2d');
+  const flashColor = '#ff1028';
+  avatar = function (p,...args) {
+    if (scene !== 'match' || !p.s || !(p.st <= .5) || auto ||
+        phase === 'point' || phase === 'end') return avatar0(p,...args);
+
+    // Nhịp lên và xuống mềm, một chu kỳ 0,7 giây. Hết nhịp trở lại màu gốc.
+    const strength = .68 * (.5 + .5 * cos(TAU * time / .7));
+    if (strength < .005) return avatar0(p,...args);
+    const draw = c.drawImage;
+    c.drawImage = function (image,...a) {
+      if (image !== portraits.get(p.ai)?.layer || a.length !== 8)
+        return draw.call(c,image,...a);
+      const [sx,sy,w,h] = a;
+      if (tintLayer.width < w) tintLayer.width = Math.ceil(w/64)*64;
+      if (tintLayer.height < h) tintLayer.height = Math.ceil(h/64)*64;
+      brush.clearRect(0,0,w,h);
+      brush.drawImage(image,sx,sy,w,h,0,0,w,h);
+      brush.save();
+      brush.globalCompositeOperation = 'source-atop';
+      brush.globalAlpha = strength;
+      brush.fillStyle = flashColor;
+      brush.fillRect(0,0,w,h);
+      brush.restore();
+      return draw.call(c,tintLayer,0,0,w,h,a[4],a[5],a[6],a[7]);
+    };
+    try { return avatar0(p,...args); }
+    finally { c.drawImage = draw; }
+  };
+
+  // Chỉ thay vòng xanh ngay dưới bóng, giữ nguyên điểm rơi dự đoán.
+  // So theo mã người chơi vì nhân vật hiển thị là bản nội suy.
+  const ring0 = ring;
+  ring = function (x,z,r,color,...args) {
+    if (r !== .308 || phase !== 'live' || !me || last?.ai !== me.ai ||
+        (color !== '#0e453a' && color !== '#abff72'))
+      return ring0(x,z,r,color,...args);
+    if (color === '#0e453a') return;
+    const [u,v,k] = P(x,.01,z);
+    const radius = cut(k*.51,12,46);
+    const squash = cut(cam.y*k/cam.f,.39,.85);
+    c.save();
+    c.translate(u,v);
+    c.scale(radius,radius*squash);
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(-.73,-.73); c.lineTo(.73,.73);
+    c.moveTo(-.73,.73); c.lineTo(.73,-.73);
+    for (const [paint,width] of [['#79143199',.83],[white,.70],['#ff2348',.43]]) {
+      c.strokeStyle = paint;
+      c.lineWidth = width;
+      c.stroke();
+    }
+    c.restore();
+  };
+
+  // Cập nhật ghi chú ở góc dưới bên phải của các màn hình cũ.
+  for (const key of ['fillText','strokeText']) {
+    const previous = c[key].bind(c);
+    c[key] = function (s,x,y,...args) {
+      if ((x === 1262 || x === 1264) && y === 706 &&
+          typeof s === 'string' && s.startsWith('V4.'))
+        return previous('V4.17 · Nháy đỏ khi còn 50% lực · Dấu X chạm bóng',1260,y,...args);
+      return previous(s,x,y,...args);
+    };
+  }
+})();
