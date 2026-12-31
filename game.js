@@ -2217,7 +2217,348 @@ function netRender(){
   BallPhysics.visualV42 = true;
 
   const HEIGHT = 0.92;
-  const NOTE = "V4.2 · Nhân vật thấp hơn 8% · Bỏ BAM và thử bóng 3D";
+  const NOTE = "V4.3 · Bóng mượt hơn · Âm thanh sân đấu mới";
+
+;(() => {
+  // ===== SOFT BALL V4.3 =====
+
+  // Đường chuyền mềm mại hơn
+  const hit = strike;
+  const extra = {
+    bump: .055,
+    set: .075,
+    dig: .045
+  };
+
+  strike = (target, sec, bend, kind, power) => {
+    return hit(
+      target,
+      sec + (extra[kind] || 0),
+      bend,
+      kind,
+      power
+    );
+  };
+
+  // ===== SMOOTH MOTION =====
+
+  let lastBall, before, lastFloor = -1;
+
+  const simulate = physics;
+  const render = drawBall;
+
+  physics = function () {
+    lastBall = b;
+
+    before = {
+      x: b.x,
+      y: b.y,
+      z: b.z,
+      q: b.q,
+      serial: b.serial
+    };
+
+    simulate();
+  };
+
+  drawBall = function () {
+    if (phase === 'serve' || elapsed < lastFloor)
+      lastFloor = -1;
+
+    const floor = b.events.findLast(
+      e => e.kind === 'ground'
+    );
+
+    if (
+      floor &&
+      floor.at > lastFloor &&
+      elapsed - floor.at < .12
+    ) {
+      lastFloor = floor.at;
+      sound('ground', floor.intensity);
+    }
+
+    if (
+      online.mode === 'guest' ||
+      b !== lastBall ||
+      !before ||
+      before.serial !== b.serial ||
+      b.resting ||
+      phase === 'serve'
+    ) {
+      return render();
+    }
+
+    const real = b;
+    const f = cut(carry / dt);
+
+    const view = {
+      ...real,
+      renderTime: elapsed - (1 - f) * dt
+    };
+
+    for (const k of ['x', 'y', 'z']) {
+      view[k] = before[k] +
+        (real[k] - before[k]) * f;
+    }
+
+    view.q = BallAnimation.blend(
+      before.q,
+      real.q,
+      f
+    );
+
+    b = view;
+
+    try {
+      return render();
+    } finally {
+      b = real;
+    }
+  };
+
+  // ===== SOFT BALL TRAIL =====
+
+  const draw = BallEffects.draw;
+
+  BallEffects.draw = (
+    p, path, t, project, eye, options
+  ) => {
+    c.save();
+    c.lineCap = 'round';
+
+    let prev;
+
+    for (const a of path) {
+      if (a.at > t || t - a.at > .22)
+        continue;
+
+      const [x, y, k] = project(
+        a.x, a.y, a.z
+      );
+
+      const f = 1 - (t - a.at) / .22;
+      const v = cut((a.speed - 1) / 9);
+
+      if (
+        prev &&
+        prev.serial === a.serial &&
+        v > 0
+      ) {
+        const w = k * R * Math.sqrt(f);
+
+        c.globalAlpha = .09 * f * v;
+
+        line(
+          prev.x, prev.y,
+          x, y,
+          a.color,
+          w * 2.1
+        );
+
+        c.globalAlpha = .34 * f * f * v;
+
+        line(
+          prev.x, prev.y,
+          x, y,
+          a.color,
+          w * 1.35
+        );
+      }
+
+      prev = {
+        x, y,
+        serial: a.serial
+      };
+    }
+
+    c.restore();
+
+    draw(p, [], t, project, eye, options);
+  };
+
+  // ===== SOFT COLLISION =====
+
+  const collide = ballCollision;
+
+  ballCollision = (kind, ball, part, speed) => {
+    if (kind === 'ground') {
+      ball.vy *= .86;
+      ball.vx *= .94;
+      ball.vz *= .94;
+    } else if (kind === 'net') {
+      ball.vz *= .8;
+    }
+
+    ball.speed = Math.hypot(
+      ball.vx,
+      ball.vy,
+      ball.vz
+    );
+
+    return collide(kind, ball, part, speed);
+  };
+
+  // ===== NEW AUDIO ENGINE =====
+
+  const bank = new Map();
+
+  // Tần số, độ ngân, tiếng va chạm, âm lượng
+  const tones = {
+    toss:      [206, .038, .14, .19],
+    bump:      [153, .064, .32, .55],
+    set:       [224, .041, .21, .38],
+    dig:       [134, .068, .35, .57],
+    serve:     [162, .071, .46, .64],
+    jumpServe: [144, .078, .62, .75],
+    spike:     [126, .083, .78, .81],
+    block:     [181, .057, .65, .66],
+    ground:    [112, .086, .31, .62],
+    net:       [88,  .046, .85, .29],
+    jump:      [98,  .050, .68, .24],
+    spent:     [85,  .077, .52, .27],
+    ui:        [468, .024, .06, .12],
+    ready:     [660, .058, 0,   .10],
+    win:       [523, .082, 0,   .14],
+    lose:      [392, .085, 0,   .12]
+  };
+
+  function sample(id) {
+    if (bank.has(id))
+      return bank.get(id);
+
+    const [hz, decay, noise] = tones[id];
+
+    const sr = audio.sampleRate;
+
+    const buf = audio.createBuffer(
+      1,
+      Math.ceil(sr * (decay * 6 + .1)),
+      sr
+    );
+
+    const data = buf.getChannelData(0);
+
+    const d1 = Math.round(sr * .039);
+    const d2 = Math.round(sr * .067);
+
+    let low = 0;
+    let mid = 0;
+
+    for (let i = 0; i < data.length; i++) {
+      const t = i / sr;
+      const e = Math.exp(-t / decay);
+
+      const phase = TAU * hz * (
+        t + noise * .006 *
+        (1 - Math.exp(-95 * t))
+      );
+
+      mid += .46 * (
+        2 * Math.random() - 1 - mid
+      );
+
+      low += .08 * (mid - low);
+
+      // Âm cộng hưởng bên trong bóng
+
+      const body =
+        .49 * Math.sin(phase) * e +
+        .17 * Math.sin(phase * 2.09) * e * e +
+        .28 * noise *
+        Math.sin(phase * 3.71) * e ** 4;
+
+      // Tiếng tay tiếp xúc bóng
+
+      const slap =
+        noise * (1.35 * mid - .58 * low) *
+        (
+          Math.exp(
+            -t / (id === 'net' ? .065 : .023)
+          ) +
+          .33 * Math.exp(-t / .074)
+        );
+
+      // Âm vang nhẹ của sân thi đấu
+
+      const hall =
+        .14 * (data[i - d1] || 0) -
+        .09 * (data[i - d2] || 0);
+
+      const dry =
+        body * (1 - noise * .69) + slap;
+
+      data[i] =
+        Math.tanh(
+          dry * (1 - Math.exp(-2400 * t)) +
+          hall
+        ) *
+        Math.min(1, (data.length - i) / 120);
+    }
+
+    bank.set(id, buf);
+
+    return buf;
+  }
+
+  sound = function (id, strength = 1) {
+    if (!audio || settings.mute || auto)
+      return;
+
+    if (id === 'body')
+      id = 'bump';
+
+    if (
+      (id === 'spike' || id === 'serve') &&
+      b?.kind === 'jumpServe'
+    ) {
+      id = 'jumpServe';
+    }
+
+    if (!tones[id]) return;
+
+    const notes =
+      id === 'win'
+        ? [1, 1.25, 1.5]
+        : id === 'lose'
+          ? [1, .8]
+          : [1];
+
+    const force = [
+      'spike',
+      'serve',
+      'jumpServe',
+      'bump',
+      'dig',
+      'set'
+    ].includes(id)
+      ? .65 + .35 * (b?.force ?? .5)
+      : 1;
+
+    // Thay đổi nhẹ âm sắc mỗi lần chạm
+
+    const pitch = tones[id][2]
+      ? .96 + Math.random() * .08
+      : 1;
+
+    notes.forEach((n, i) => {
+      const src = audio.createBufferSource();
+      const gain = audio.createGain();
+
+      src.buffer = sample(id);
+
+      src.playbackRate.value = n * pitch;
+
+      gain.gain.value =
+        tones[id][3] * force * strength;
+
+      src.connect(gain);
+      gain.connect(audio.destination);
+
+      src.start(audio.currentTime + i * .095);
+    });
+  };
+})();
 
   // Giảm chiều cao nhân vật 8%, giữ nguyên vùng chạm bóng
   const oldAvatar = avatar;
