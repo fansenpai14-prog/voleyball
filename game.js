@@ -4921,3 +4921,348 @@ function netRender(){
   };
 
 })();
+
+
+
+// ===== VOLLEY CLUB V4.10 =====
+;(() => {
+  if (BallPhysics.v410) return;
+  BallPhysics.v410 = true;
+
+  const modelId = 6;
+  const skin = '#f2be94';
+  const hair = '#302822';
+  const shorts = '#d52e36';
+  const redDark = '#9e2630';
+  const waist = '#356b93';
+
+  looks.push({
+    skin:1, num:7, top:1, hair:3,
+    tone:1, face:1, trim:1, acc:0,
+    model:modelId
+  });
+
+  const kitBefore = netKit;
+  netKit = function (s) {
+    const result = kitBefore(s);
+    if (s?.model === modelId) result.model = modelId;
+    return result;
+  };
+
+  const avatarBefore = avatar;
+  const B0 = toon.blob, T0 = toon.rod, R0 = toon.render;
+  let custom = null;
+
+  avatar = function (p,u,v,S,yaw,el=0,hero=false,headOnly=false) {
+    const prev = custom;
+    custom = p.kit.model === modelId ? {p,headOnly} : null;
+    try {
+      return avatarBefore(p,u,v,S,yaw,el,hero,headOnly);
+    } finally {
+      custom = prev;
+    }
+  };
+
+  toon.blob = function (...a) {
+    if (!custom) return B0(...a);
+    if (a[8] === 2) return;
+
+    if (a[7] === 5) {
+      const [x,y,z] = a;
+      B0(x,y,z,.085,.055,.124,skin,5);
+      for(let i=0;i<4;i++) {
+        B0(x+(i-1.5)*.033,y-.009,z+.105,
+          .023,.027,.035,skin,5);
+      }
+      return;
+    }
+
+    if (a[7] === 7 || a[6] === skins[custom.p.kit.skin])
+      a[6] = skin;
+
+    return B0(...a);
+  };
+
+  toon.rod = function (A,B,r,t,col,id,mode=0,axial=false) {
+    if (!custom)
+      return T0(A,B,r,t,col,id,mode,axial);
+
+    if (mode === 2 || (id === 30 && mode === 1))
+      return;
+
+    if (id === 6) col = shorts;
+    else if (id === 7 || col === skins[custom.p.kit.skin])
+      col = skin;
+
+    return T0(A,B,r,t,col,id,mode,axial);
+  };
+
+  // ===== ĐẦU VÀ KHUÔN MẶT 3D =====
+
+  function head(p) {
+    const B=(x,y,z,w,h,d,col,id=12)=>
+      B0(x,y,z,w,h,d,col,id,2);
+
+    const T=(a,b,r,t,col,id=31)=>
+      T0(a,b,r,t,col,id,2);
+
+    B(0,.006,0,.421,.389,.364,skin);
+    B(0,-.157,.036,.352,.239,.312,skin);
+
+    for(const s of [-1,1]) {
+      B(s*.399,-.086,.013,.074,.088,.072,skin);
+      B(s*.436,-.088,.059,.034,.044,.018,'#cf936d',31);
+    }
+
+    // Tóc đen rối.
+    B(0,.146,-.125,.424,.304,.314,hair,13);
+    B(0,.281,-.018,.411,.197,.344,hair,13);
+
+    const shades=['#302822','#3d332b','#493c31','#392f27'];
+
+    for(let i=0;i<13;i++) {
+      const a=i*TAU/13;
+      const c=shades[i%shades.length];
+
+      T(
+        [Math.cos(a)*.274,.25,Math.sin(a)*.244],
+        [Math.cos(a)*.432,.22+.075*Math.sin(i*2.4),
+         Math.sin(a)*.361],
+        .081,.004,c,13
+      );
+    }
+
+    for(let i=0;i<9;i++) {
+      const x=-.317+i*.077;
+      const y=.318+.050*Math.cos(i*.54);
+      const z=.257-.063*(x/.35)**2;
+      const endY=.159+.09*Math.sin(i*1.81);
+      const c=shades[(i+1)%shades.length];
+
+      T([x-.034,y,z-.12],
+        [x+.05,endY,z+.105],
+        .091,.002,c,13);
+
+      T([x,y+.053,z-.16],
+        [x+.064,y+.12,z-.21],
+        .071,.003,c,13);
+    }
+
+    const Z=(x,y)=>Math.max(
+      .364*Math.sqrt(Math.max(0,
+        1-(x/.421)**2-((y-.006)/.389)**2)),
+      .036+.312*Math.sqrt(Math.max(0,
+        1-(x/.352)**2-((y+.157)/.239)**2))
+    );
+
+    const mark=(x,y,X,Y,r,col,o=.013)=>
+      T([x,y,Z(x,y)+o],[X,Y,Z(X,Y)+o],r,r,col);
+
+    const shut=p.exhausted||(time+.71*p.ai)%5.5>5.379;
+
+    // Mắt, lông mày và hoạt ảnh chớp mắt.
+    for(const s of [-1,1]) {
+      const x=s*.151,y=-.025,z=Z(x,y);
+
+      mark(x-s*.063,.067,x+s*.024,.092,.015,'#977154');
+      mark(x+s*.024,.092,x+s*.077,.067,.012,'#977154');
+
+      if (shut) {
+        mark(x-.072,y,x+.072,y,.010,'#674735');
+      } else {
+        B(x,y,z+.007,.084,.042,.025,'#aa795d',31);
+        B(x,y,z+.018,.079,.033,.023,'#fff7ed',31);
+        B(x-s*.008,y,z+.037,.031,.034,.018,'#3a2925',31);
+        B(x-s*.008,y,z+.051,.018,.022,.012,'#171515',31);
+        B(x-.014,y+.011,z+.063,.008,.008,.005,'#ffffff',31);
+        mark(x-.07,y+.026,x+.068,y+.026,.008,'#654435',.033);
+      }
+    }
+
+    B(0,-.088,Z(0,-.088)-.017,
+      .045,.081,.044,'#f5c9a0',31);
+
+    B(0,-.143,Z(0,-.143)+.024,
+      .053,.040,.048,skin,31);
+
+    for(const s of [-1,1])
+      B(s*.034,-.166,Z(s*.034,-.166)+.018,
+        .012,.009,.016,'#b57655',31);
+
+    B(0,-.217,Z(0,-.217)+.004,
+      .074,.018,.019,'#cf896c',31);
+
+    mark(-.075,-.226,0,-.230,.011,'#9a5c48',.021);
+    mark(0,-.230,.075,-.226,.011,'#9a5c48',.021);
+
+    B(0,-.247,Z(0,-.247)+.009,
+      .059,.016,.017,'#e6a183',31);
+  }
+
+  // ===== QUẦN ĐỎ VÀ DÂY CHUYỀN =====
+
+  function outfitDetails(p) {
+
+    T0([0,.666,0],[0,.708,0],
+      .245,.232,waist,30,1);
+
+    for(const side of [-1,1]) {
+      for(const leg of [-1,1]) {
+        for(let row=0;row<3;row++) {
+          for(let i=-1;i<=1;i++) {
+            const y=.49+row*.058;
+            const h=leg*(.123-(y-.46)*.077);
+            const dx=i*.064+(row%2?.010:0);
+            const x=h+dx;
+            const z=side*Math.sqrt(Math.max(.001,.127**2-dx**2));
+
+            B0(x,y,z+side*.003,
+              .023,.013,.011,redDark,6,1);
+
+            B0(x-.008,y+.003,z+side*.013,
+              .007,.005,.005,'#ed7b74',31,1);
+          }
+        }
+      }
+
+      // Dây chuyền bạc.
+      const chain=q=>{
+        const x=.138*q;
+        const y=.958+.178*q*q;
+        const z=side*(.204-.042*q*q);
+        return [x,y,z];
+      };
+
+      for(let i=0;i<16;i++) {
+        T0(chain(i/8-1),chain((i+1)/8-1),
+          .009,.009,i%2?'#c7cbd0':'#929ca8',31,1);
+      }
+
+      // Hiển thị số trên quần.
+      const digits=String(p.kit.num||7);
+
+      const seg=[
+        [-1,2,1,2],[1,2,1,0],[1,0,1,-2],
+        [1,-2,-1,-2],[-1,-2,-1,0],
+        [-1,0,-1,2],[-1,0,1,0]
+      ];
+
+      const map=[
+        '012345','12','01643','01623','5612',
+        '05623','056234','012','0123456','015623'
+      ];
+
+      const center=.121*side;
+
+      for(let k=0;k<digits.length;k++) {
+        const x0=center+(k-(digits.length-1)/2)*.045;
+
+        const point=(x,y)=>{
+          const X=x0+x*.014;
+          const dx=X-center;
+          const Z=side*(Math.sqrt(
+            Math.max(.002,.13**2-dx**2))+.027);
+          return [X,.574+y*.021,Z];
+        };
+
+        for(const j of map[+digits[k]]||'') {
+          const [a,b,c,d]=seg[j];
+
+          T0(point(a,b),point(c,d),
+            .008,.008,'#fff6de',31,1);
+        }
+      }
+    }
+  }
+
+  toon.render = function (...args) {
+    if (custom) {
+      if (!custom.headOnly)
+        outfitDetails(custom.p);
+
+      head(custom.p);
+    }
+
+    return R0(...args);
+  };
+
+  // ===== MENU NHÂN VẬT =====
+
+  const names = [
+    'Mẫu 1','Mẫu 2','Mẫu 3',
+    'Đỏ xanh','Trắng lam','Lam đậm',
+    'Vàng xanh','Xanh đỏ','Quần đỏ'
+  ];
+
+  locker = function () {
+    rect(0,0,1280,720,'#eaf1ff');
+    txt('Nhân vật',52,48,39,ink,'left');
+
+    panel(36,86,510,575);
+
+    oval(291,545,154,21,'#b4c6df');
+    oval(291,542,119,12,'#1c3258');
+
+    avatar(mannequin(draft),
+      291,541,190,rotation,.025);
+
+    txt('Kéo chuột để xoay',
+      291,601,17,'#49607a');
+
+    panel(563,86,678,575);
+    txt('Mẫu 3D',590,120,26,ink,'left');
+
+    looks.forEach((kit,i)=>{
+      const x=583+(i%5)*128;
+      const y=149+Math.floor(i/5)*185;
+
+      const picked=Object.keys(kit).every(k=>
+        k==='num'||draft[k]===kit[k]
+      )&&(draft.model||0)===(kit.model||0);
+
+      const name=names[i]||'Mẫu '+(i+1);
+
+      const hot=zone(x,y,118,174,()=>{
+        draft={...kit,num:draft.num};
+        rotation=-.22;
+      },name);
+
+      rect(x,y,118,174,
+        picked?'#dceeff':hot?'#fff5c6':white,
+        15,picked?blue:'#d2dbec',picked?4:2);
+
+      avatar(mannequin({...kit,num:draft.num}),
+        x+59,y+143,58,-.19,.025);
+
+      txt(name,x+59,y+157,14,picked?blue:ink);
+    });
+
+    txt('Số áo',589,548,22,ink,'left');
+
+    const change = d => {
+      draft.num=((Math.round(
+        draft.num||7)-1+d+99)%99)+1;
+    };
+
+    btn(735,524,58,47,'−',()=>change(-1));
+
+    rect(803,524,86,47,
+      '#eaf1ff',12,'#d2dbec',2);
+
+    txt(draft.num,846,547,29);
+
+    btn(899,524,58,47,'+',()=>change(1));
+
+    btn(588,589,180,48,'Thoát',
+      ()=>scene='home',white,ink,20);
+
+    btn(785,589,433,48,'Lưu và thoát',()=>{
+      outfit={...draft};
+      save();
+      scene='home';
+    },blue,white,22);
+
+    txt('V4.10 · Thêm mẫu quần đỏ',
+      1264,706,11,ink,'right',700);
+  };
+})();
