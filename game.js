@@ -6801,3 +6801,67 @@ function netRender(){
     };
   }
 })();
+
+
+// Volley Club V4.19 • Dán một lần vào cuối game.js sau V4.18
+;(() => {
+  if (BallPhysics.v419) return;
+  BallPhysics.v419 = true;
+
+  function playCPU() {
+    // Nếu phòng đang ẩn, cho người chơi tự rời phòng trước khi đấu với máy.
+    if (online.mode || online.loading) {
+      online.status = online.loading
+        ? 'Hãy hủy kết nối trước khi đánh với máy.'
+        : 'Chọn Rời phòng để chuyển sang đánh với máy.';
+      netOpen();
+      return;
+    }
+    scene = 'setup';
+  }
+
+  // Dùng lại khung nút, biểu tượng, vùng bấm và hiệu ứng rê chuột của menu.
+  const drawButton = btn;
+  btn = function (x,y,w,h,label,fn,...style) {
+    if (scene === 'home' && label === 'Vào sân')
+      return drawButton(x,y,w,h,'Multiplayer',netOpen,...style);
+
+    if (scene === 'home' && label === 'Multiplayer') {
+      drawButton(x,y,w,h,'Đánh với máy',playCPU,...style);
+      const over = buttons[buttons.length-1].over;
+      c.save();
+      c.translate(x+w-26,y+h*.56-(over?3:0));
+      c.beginPath();
+      c.moveTo(0,-9);
+      c.quadraticCurveTo(2,-2,9,0);
+      c.quadraticCurveTo(2,2,0,9);
+      c.quadraticCurveTo(-2,2,-9,0);
+      c.quadraticCurveTo(-2,-2,0,-9);
+      c.closePath();
+      c.fillStyle = '#ffffff47';
+      c.fill();
+      c.restore();
+      return;
+    }
+    return drawButton(x,y,w,h,label,fn,...style);
+  };
+
+  // Đặt dấu hỏi ở chính giữa biểu tượng Cách chơi.
+  const icon0 = icon;
+  icon = function (type,x,y,r,color) {
+    if (scene !== 'home' || type !== 'help') return icon0(type,x,y,r,color);
+    oval(x,y,r*.88,r*.88,null,color,r*.15);
+    txt('?',x,y-1,r*1.41,color);
+  };
+
+  // Ghi chú ở góc dưới bên phải.
+  for (const key of ['fillText','strokeText']) {
+    const drawText = c[key].bind(c);
+    c[key] = function (s,x,y,...args) {
+      if ((x === 1262 || x === 1264) && y === 706 &&
+          typeof s === 'string' && s.startsWith('V4.'))
+        return drawText('V4.19 · Multiplayer · Đánh với máy',1260,y,...args);
+      return drawText(s,x,y,...args);
+    };
+  }
+})();
