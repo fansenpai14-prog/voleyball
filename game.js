@@ -2217,7 +2217,7 @@ function netRender(){
   BallPhysics.visualV42 = true;
 
   const HEIGHT = 0.92;
-  const NOTE = "V4.3 · Bóng mượt hơn · Âm thanh sân đấu mới";
+  const NOTE = "V4.4 · Âm thanh sân đấu · Locker gọn";
 
 ;(() => {
   // ===== SOFT BALL V4.3 =====
@@ -2628,4 +2628,427 @@ function netRender(){
     oldHud();
     updateNote();
   };
+})();
+
+
+// ===== VOLLEY CLUB V4.4 =====
+
+;(() => {
+  if (BallPhysics.v44) return;
+  BallPhysics.v44 = true;
+
+  const version = 'V4.4 · Âm thanh sân đấu · Locker gọn';
+
+  // ===== LOCKER =====
+
+  locker = function () {
+    rect(0, 0, 1280, 720, '#eaf1ff');
+
+    txt('Locker', 52, 52, 40, ink, 'left');
+
+    panel(42, 91, 614, 563);
+
+    oval(348, 536, 174, 24, '#b4c6df');
+    oval(348, 533, 132, 13, '#1c3258');
+
+    avatar(
+      mannequin(draft),
+      348, 533, 203, rotation, .025
+    );
+
+    txt(
+      'Kéo chuột để xoay',
+      348, 594, 18, '#49607a'
+    );
+
+    panel(680, 91, 558, 563);
+
+    txt('Mẫu 3D', 711, 138, 29, ink, 'left');
+
+    looks.forEach((kit, i) => {
+      const x = 708 + i * 170;
+
+      const picked = Object.keys(kit).every(
+        k => k === 'num' || draft[k] === kit[k]
+      );
+
+      const over = zone(
+        x, 177, 158, 268,
+        () => {
+          const num = draft.num;
+          draft = { ...kit, num };
+          rotation = -.22;
+        },
+        'Mẫu ' + (i + 1)
+      );
+
+      rect(
+        x, 177, 158, 268,
+        picked ? '#dceeff' :
+        over ? '#fff5c6' : white,
+        20,
+        picked ? blue : '#d2dbec',
+        picked ? 4 : 2
+      );
+
+      avatar(
+        mannequin({ ...kit, num: draft.num }),
+        x + 79, 394, 95, -.18, .025
+      );
+
+      txt(
+        'Mẫu ' + (i + 1),
+        x + 79, 423, 19,
+        picked ? blue : ink
+      );
+    });
+
+    // Số áo
+
+    txt('Số áo', 714, 486, 24, ink, 'left');
+
+    const number = step => {
+      draft.num = (
+        (Math.round(draft.num || 7) - 1 + step + 99) % 99
+      ) + 1;
+    };
+
+    btn(877, 463, 64, 51, '−', () => number(-1));
+
+    rect(
+      951, 463, 93, 51,
+      '#eaf1ff', 12, '#d2dbec', 2
+    );
+
+    txt(draft.num, 998, 487, 30, ink);
+
+    btn(1054, 463, 64, 51, '+', () => number(1));
+
+    btn(
+      708, 569, 152, 55,
+      'Thoát',
+      () => { scene = 'home'; },
+      white, ink, 21
+    );
+
+    btn(
+      875, 569, 333, 55,
+      'Lưu và thoát',
+      () => {
+        outfit = { ...draft };
+        save();
+        scene = 'home';
+      },
+      blue, white, 23
+    );
+
+    txt(version, 1264, 706, 11, ink, 'right', 700);
+  };
+
+  // Kéo chuột xoay nhân vật
+
+  const pointer = canvas.onpointerdown;
+
+  canvas.onpointerdown = function (e) {
+    if (scene === 'locker') {
+      coords(e);
+
+      if (
+        mx > 42 && mx < 656 &&
+        my > 91 && my < 566
+      ) {
+        e.preventDefault();
+        canvas.focus();
+        canvas.setPointerCapture(e.pointerId);
+        dragHead = mx;
+        return;
+      }
+    }
+
+    return pointer.call(canvas, e);
+  };
+
+  // ===== REALISTIC VOLLEYBALL AUDIO =====
+
+  const profiles = {
+    toss:      [178, .028, .22, .23],
+    bump:      [122, .043, .50, .84],
+    set:       [194, .024, .32, .51],
+    dig:       [112, .042, .53, .86],
+    serve:     [138, .038, .81, .94],
+    jumpServe: [115, .048, .96, 1],
+    spike:     [106, .051, 1, 1],
+    block:     [155, .031, .90, .89],
+    ground:    [95,  .068, .44, .92],
+    net:       [78,  .021, .78, .42],
+    jump:      [92,  .030, .45, .40],
+    spent:     [73,  .052, .32, .62]
+  };
+
+  const samples = new Map();
+  const oldSound = sound;
+
+  function foley(kind) {
+    const variant = Math.floor(Math.random() * 3);
+    const key = kind + ':' + variant;
+
+    if (samples.has(key))
+      return samples.get(key);
+
+    const rate = audio.sampleRate;
+
+    const isWhistle =
+      kind === 'whistle' || kind === 'point';
+
+    const [frequency, decay, hardness] =
+      profiles[kind] || [120, .04, .5];
+
+    const duration = isWhistle ? .39 : .34;
+
+    const buffer = audio.createBuffer(
+      1,
+      Math.ceil(rate * duration),
+      rate
+    );
+
+    const data = buffer.getChannelData(0);
+
+    const f0 = frequency * (.94 + variant * .06);
+
+    const netHit = kind === 'net';
+    const shoe = kind === 'jump';
+
+    const floorHit =
+      kind === 'ground' || kind === 'spent';
+
+    const modes = [1, 1.57, 2.39, 4.16];
+
+    let low = 0;
+    let mid = 0;
+    let high = 0;
+    let peak = 0;
+
+    const a = 1 - Math.exp(-TAU * 170 / rate);
+    const h = 1 - Math.exp(-TAU * 1100 / rate);
+    const j = 1 - Math.exp(-TAU * 5600 / rate);
+
+    for (let i = 0; i < data.length; i++) {
+      const t = i / rate;
+      const noise = Math.random() * 2 - 1;
+
+      low += a * (noise - low);
+      mid += h * (noise - mid);
+      high += j * (noise - high);
+
+      let dry = 0;
+
+      // Còi trọng tài
+
+      if (isWhistle) {
+        const length =
+          kind === 'whistle' ? .105 : .19;
+
+        const env =
+          cut(t / .009) *
+          Math.exp(-Math.max(0, t - length) / .023);
+
+        const chirp = TAU * (
+          2470 * t +
+          1.6 * Math.sin(TAU * 24 * t)
+        );
+
+        dry = env * (
+          .49 * Math.sin(chirp) +
+          .20 * Math.sin(
+            TAU * 3220 * t +
+            .9 * Math.sin(TAU * 25 * t)
+          ) +
+          .055 * (high - mid)
+        );
+
+      } else {
+        const attack = 1 - Math.exp(-t / .00085);
+
+        // Cộng hưởng bên trong quả bóng
+
+        let body = 0;
+
+        for (let m = 0; m < modes.length; m++) {
+          const f = f0 * modes[m];
+
+          const p = TAU * f * (
+            t + .0013 * (1 - Math.exp(-100 * t))
+          );
+
+          body +=
+            [.56, .24, .13, .07][m] *
+            Math.sin(p) *
+            Math.exp(
+              -t / (decay / (1 + m * .68))
+            );
+        }
+
+        // Tiếng bàn tay tiếp xúc bóng
+
+        const slap =
+          (high - mid) * 1.65 * hardness *
+          Math.exp(
+            -t / (netHit ? .036 : .008 + hardness * .009)
+          );
+
+        const leather =
+          (mid - low) *
+          Math.exp(-t / (netHit ? .059 : .025));
+
+        dry = attack * (
+          (netHit ? .09 : floorHit ? .85 : .68) * body +
+          slap +
+          leather * (netHit ? .85 : .45)
+        );
+
+        // Bóng chạm sàn
+
+        if (floorHit) {
+          dry +=
+            .23 * attack *
+            Math.sin(TAU * 360 * t) *
+            Math.exp(-t / .009);
+        }
+
+        // Ma sát đế giày
+
+        if (shoe) {
+          const s = Math.max(0, t - .035);
+
+          const env =
+            Math.sin(Math.PI * cut(s / .13)) ** 2;
+
+          dry += .15 * env * (
+            Math.sin(TAU * (780 * s - 840 * s * s)) +
+            .28 * Math.sin(TAU * 51 * s)
+          );
+        }
+      }
+
+      // Âm thanh phản xạ trong nhà thi đấu
+
+      const hall =
+        .17 * (data[i - Math.round(rate * .026)] || 0) +
+        .10 * (data[i - Math.round(rate * .053)] || 0) -
+        .055 * (data[i - Math.round(rate * .089)] || 0);
+
+      const fade = Math.min(
+        1, (data.length - i) / (rate * .025)
+      );
+
+      data[i] = Math.tanh(dry + hall) * fade;
+
+      peak = Math.max(peak, Math.abs(data[i]));
+    }
+
+    if (peak > .001) {
+      for (let i = 0; i < data.length; i++) {
+        data[i] *= .83 / peak;
+      }
+    }
+
+    samples.set(key, buffer);
+
+    return buffer;
+  }
+
+  // ===== PLAY SOUND =====
+
+  sound = function (kind, strength = 1) {
+    if (!audio || settings.mute || auto)
+      return;
+
+    if (kind === 'ui')
+      return oldSound(kind);
+
+    if (kind === 'body')
+      kind = 'bump';
+
+    if (
+      (kind === 'serve' || kind === 'spike') &&
+      b?.kind === 'jumpServe'
+    ) {
+      kind = 'jumpServe';
+    }
+
+    if (kind === 'ready')
+      kind = 'whistle';
+
+    if (kind === 'win' || kind === 'lose')
+      kind = 'point';
+
+    if (
+      !profiles[kind] &&
+      kind !== 'whistle' &&
+      kind !== 'point'
+    ) {
+      return oldSound(kind, strength);
+    }
+
+    const source = audio.createBufferSource();
+    const gain = audio.createGain();
+
+    source.buffer = foley(kind);
+
+    source.playbackRate.value =
+      .96 + Math.random() * .08;
+
+    const ballHit = [
+      'bump',
+      'set',
+      'dig',
+      'serve',
+      'jumpServe',
+      'spike',
+      'block'
+    ].includes(kind);
+
+    const force = ballHit
+      ? .55 + .45 * cut(b?.force ?? .5)
+      : 1;
+
+    let volume =
+      (profiles[kind]?.[3] ?? .24) *
+      .68 * force;
+
+    volume *= cut(strength, 0, 1);
+
+    gain.gain.value = volume;
+
+    source.connect(gain);
+
+    // Âm thanh theo vị trí bóng
+
+    if (
+      b && me &&
+      kind !== 'point' &&
+      kind !== 'whistle' &&
+      typeof audio.createStereoPanner === 'function'
+    ) {
+      const pan = audio.createStereoPanner();
+
+      pan.pan.value = cut(
+        (b.x - me.x) * me.s / 7,
+        -.65,
+        .65
+      );
+
+      gain.gain.value *=
+        1 / (1 + .045 * dist(b, me));
+
+      gain.connect(pan);
+      pan.connect(audio.destination);
+
+    } else {
+      gain.connect(audio.destination);
+    }
+
+    source.start();
+  };
+
 })();
