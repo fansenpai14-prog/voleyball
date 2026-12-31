@@ -5266,3 +5266,280 @@ function netRender(){
       1264,706,11,ink,'right',700);
   };
 })();
+
+
+
+// ===== VOLLEY CLUB V4.11 =====
+;(() => {
+  if (BallPhysics.v411) return;
+  BallPhysics.v411 = true;
+
+  const FILE = './volleyball.mp3';
+  const previousSound = sound;
+  const previousEnableAudio = enableAudio;
+
+  let bank = [];
+  let loading = false;
+  let lastSample = null;
+
+  // Tách tiếng va chạm từ bản thu thực tế.
+  function extract(buffer) {
+    const sr = buffer.sampleRate;
+    const step = Math.max(1, Math.round(sr * .01));
+    const data = buffer.getChannelData(0);
+    const level = [], bass = [];
+
+    let lp = 0;
+    const a = 1 - Math.exp(-2 * Math.PI * 750 / sr);
+
+    for (let i = 0; i < data.length; i += step) {
+      let e = 0, low = 0;
+      const end = Math.min(i + step, data.length);
+
+      for (let j = i; j < end; j++) {
+        const x = data[j];
+        lp += a * (x - lp);
+        e += x*x;
+        low += lp*lp;
+      }
+
+      level.push(Math.sqrt(e / (end - i)));
+      bass.push(Math.sqrt(low / (end - i)));
+    }
+
+    const maxLevel = level.reduce(
+      (m,x)=>Math.max(m,x),0
+    );
+
+    if (maxLevel < .001) return [];
+
+    const candidates = [];
+
+    for (let i = 3; i < level.length - 3; i++) {
+      const history = level.slice(
+        Math.max(0,i-26),i-2
+      );
+
+      history.sort((a,b)=>a-b);
+
+      const noise = history[
+        Math.floor(history.length*.5)
+      ] || .001;
+
+      const peak = Math.max(
+        level[i],level[i+1],level[i+2]
+      );
+
+      const attack = peak / Math.max(
+        .001,noise,level[i-3]*.7
+      );
+
+      const body = bass[i] / Math.max(.001,level[i]);
+
+      if (
+        peak < maxLevel*.055 ||
+        attack < 1.7 ||
+        body < .25
+      ) continue;
+
+      const score = peak *
+        Math.min(attack,9) * (.5+body);
+
+      candidates.push({i,score,peak,body});
+    }
+
+    const hits = [];
+
+    for (const h of candidates.sort(
+      (a,b)=>b.score-a.score
+    )) {
+      if (
+        hits.every(x=>Math.abs(x.i-h.i)>25)
+      ) hits.push(h);
+
+      if (hits.length>=18) break;
+    }
+
+    if (!hits.length) return [];
+    hits.sort((a,b)=>a.i-b.i);
+
+    const result = [];
+
+    for (let k=0;k<hits.length;k++) {
+      const h=hits[k];
+      let i=h.i;
+
+      while(
+        i>Math.max(0,h.i-4) &&
+        level[i-1]>.24*h.peak
+      ) i--;
+
+      const start=Math.max(
+        0,Math.round(i*step-sr*.012)
+      );
+
+      const next=k+1<hits.length
+        ? hits[k+1].i*step-Math.round(sr*.035)
+        : data.length;
+
+      const end=Math.min(
+        data.length,next,
+        start+Math.round(sr*.32)
+      );
+
+      if(end-start<sr*.07) continue;
+
+      const len=end-start;
+      const sample=audio.createBuffer(1,len,sr);
+      const samples=sample.getChannelData(0);
+
+      let peak=0;
+
+      for(let j=0;j<len;j++) {
+        peak=Math.max(
+          peak,Math.abs(data[start+j])
+        );
+      }
+
+      if(peak<.001) continue;
+
+      for(let j=0;j<len;j++) {
+        const fade=Math.min(
+          1,j/(sr*.006),
+          (len-j-1)/(sr*.055)
+        );
+
+        samples[j]=data[start+j]*.82/peak*fade;
+      }
+
+      result.push({
+        sample,
+        weight:h.peak,
+        body:h.body
+      });
+    }
+
+    return result.sort((a,b)=>a.weight-b.weight);
+  }
+
+  async function loadSound() {
+    if (!audio || loading || bank.length) return;
+
+    loading = true;
+
+    try {
+      const response = await fetch(FILE);
+
+      if (!response.ok)
+        throw new Error('HTTP '+response.status);
+
+      const buffer = await audio.decodeAudioData(
+        await response.arrayBuffer()
+      );
+
+      bank = extract(buffer);
+
+      if (!bank.length)
+        throw new Error('No isolated impacts found');
+
+      console.info(
+        'Volley Club: loaded',
+        bank.length,
+        'real ball sounds'
+      );
+
+    } catch (error) {
+      console.warn('Volley Club audio:',error);
+    }
+  }
+
+  enableAudio = function (...args) {
+    const result = previousEnableAudio(...args);
+
+    if(audio) loadSound();
+
+    return result;
+  };
+
+  // Âm lượng và tốc độ theo từng kỹ thuật.
+
+  const profiles = {
+    toss:      [.0,.50,.23,1.04],
+    set:       [.0,.58,.42,1.02],
+    bump:      [.0,.82,.64,1.00],
+    dig:       [.2,.90,.67,.98],
+    body:      [.0,.65,.43,.96],
+    serve:     [.4,1.0,.78,1.00],
+    jumpServe: [.55,1.0,.88,1.00],
+    spike:     [.55,1.0,.95,1.00],
+    block:     [.35,1.0,.73,.99],
+    ground:    [.0,1.0,.65,.95]
+  };
+
+  sound = function (kind,strength=1) {
+    if (!audio || settings.mute || auto) return;
+
+    if (!bank.length)
+      return previousSound(kind,strength);
+
+    if (
+      (kind==='serve'||kind==='spike') &&
+      b?.kind==='jumpServe'
+    ) kind='jumpServe';
+
+    const profile=profiles[kind];
+
+    if (!profile)
+      return previousSound(kind,strength);
+
+    const [lo,hi,vol,rate]=profile;
+
+    let options=bank.slice(
+      Math.floor(lo*(bank.length-1)),
+      Math.max(1,Math.ceil(hi*bank.length))
+    );
+
+    if (kind==='ground') {
+      options=[...options].sort(
+        (a,b)=>b.body-a.body
+      );
+
+      options=options.slice(
+        0,Math.max(1,Math.ceil(options.length*.55))
+      );
+    }
+
+    const different=options.filter(
+      x=>x!==lastSample
+    );
+
+    if(different.length) options=different;
+
+    const chosen=options[
+      Math.floor(Math.random()*options.length)
+    ];
+
+    if(!chosen)
+      return previousSound(kind,strength);
+
+    lastSample=chosen;
+
+    const src=audio.createBufferSource();
+    const gain=audio.createGain();
+
+    src.buffer=chosen.sample;
+
+    src.playbackRate.value=
+      rate*(.98+Math.random()*.04);
+
+    const force=Math.max(
+      0,Math.min(1.15,Number(strength)||0)
+    );
+
+    gain.gain.value=vol*force*.75;
+
+    src.connect(gain);
+    gain.connect(audio.destination);
+    src.start();
+  };
+})();
