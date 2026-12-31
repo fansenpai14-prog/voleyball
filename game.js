@@ -2140,3 +2140,72 @@ function netRender(){
  }
  online.panel.replaceChildren(box);
 }
+
+
+// VOLLEY CLUB V4.1 - Camera cố định và giảm tốc bóng
+
+;(() => {
+  if (BallPhysics.fixedCameraV4) return;
+  BallPhysics.fixedCameraV4 = true;
+
+  // CAMERA CỐ ĐỊNH
+  const updateAim = camera;
+
+  camera = function () {
+    const [y, back] = [
+      [11, 10],
+      [12, 14],
+      [16, 9],
+      [8, 9]
+    ][settings.view] || [11, 10];
+
+    const z = L + back;
+
+    const top = Math.atan2(y - 5, z + L);
+    const bottom = Math.atan2(y, back - 2);
+
+    const a = (top + bottom) / 2;
+    const f = 288 * zoom / Math.tan((bottom - top) / 2);
+
+    cam = {
+      x: 0,
+      y: y,
+      z: z,
+      a: a,
+      f: f,
+      ca: Math.cos(a),
+      sa: Math.sin(a)
+    };
+
+    updateAim(0);
+  };
+
+  // ĐIỀU CHỈNH TỐC ĐỘ BÓNG
+  const BALL_SPEED = 0.85;
+
+  const rate = p =>
+    p === b && p.kind !== 'toss'
+      ? BALL_SPEED
+      : 1;
+
+  const {
+    step,
+    speed,
+    forecast,
+    when
+  } = BallPhysics;
+
+  BallPhysics.step = (p, h, world) =>
+    step(p, h * rate(p), world);
+
+  BallPhysics.speed = p =>
+    speed(p) * rate(p);
+
+  BallPhysics.forecast = (p, t) =>
+    forecast(p, t * rate(p));
+
+  BallPhysics.when = (p, height) => {
+    const t = when(p, height);
+    return t < 0 ? -1 : t / rate(p);
+  };
+})();
