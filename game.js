@@ -6730,3 +6730,74 @@ function netRender(){
     };
   }
 })();
+
+
+// Volley Club V4.18 • Dán một lần vào cuối game.js sau V4.17
+;(() => {
+  if (BallPhysics.v418) return;
+  BallPhysics.v418 = true;
+
+  // V4.9 chuyển Shift trái/phải thành KeyR bên trong controls().
+  // Giữ gia tốc, hao thể lực, hướng camera và giới hạn sân của walk().
+  const walk0 = walk;
+  const runRatio = (6 * 1.5) / 9.3;
+  walk = function (p,x,z,fast,strafe) {
+    if (auto || p !== me || !keys.KeyR || !fast || strafe ||
+        p.y || p.vy || p.down > 0 || p.exhausted || p.st <= 0)
+      return walk0(p,x,z,fast,strafe);
+
+    const scale = runRatio / max(1,hypot(x,z));
+    // Vô hiệu hệ số 0,5 của V4.13 chỉ trong bước chạy này.
+    const pressed = keys.KeyR;
+    keys.KeyR = false;
+    try { return walk0(p,x*scale,z*scale,true,false); }
+    finally { keys.KeyR = pressed; }
+  };
+
+  // Chỉ nâng đường chuyền E của người chơi trong pha bóng đang diễn ra.
+  const touch0 = touch, strike0 = strike;
+  let setter = null;
+  touch = function (p,kind,...args) {
+    if (kind !== 'set' || phase !== 'live' || !human(p))
+      return touch0(p,kind,...args);
+    const previous = setter;
+    setter = p;
+    try { return touch0(p,kind,...args); }
+    finally { setter = previous; }
+  };
+  strike = function (target,seconds,bend,kind,power) {
+    if (setter && kind === 'set') {
+      const range = dist(b,target);
+      // So với cú đỡ chuột trái tại cùng vị trí và cùng đích.
+      const bump = max(1.38 + (range > 10 ? .16 : 0),
+                       range / (target.z*setter.s < 0 ? 24.3 : 12));
+      const loft = range < 1.6 ? power : 1-power;
+      seconds = max(seconds,bump + .21 + .13*loft);
+    }
+    // Bộ tính vật lý gốc tìm vận tốc ban đầu để bóng vẫn tới đích đã chọn.
+    return strike0(target,seconds,bend,kind,power);
+  };
+
+  const text0 = txt;
+  txt = function (s,x,y,...args) {
+    if (scene === 'match' && x === 1184) {
+      if (s === 'Chạy') s = 'Chạy +50%';
+      if (s === 'Chuyền hai') s = 'Chuyền cao';
+    } else if (scene === 'help') {
+      if (s === 'R / nhấn đúp') s = 'Shift / 2× WASD';
+      if (s === 'Chạy nước rút') s = 'Giữ Shift để chạy nhanh hơn 50%';
+      if (s === 'Giữ để chuyền hai') s = 'Chuyền cao hơn chuột trái';
+    }
+    return text0(s,x,y,...args);
+  };
+
+  for (const key of ['fillText','strokeText']) {
+    const drawText = c[key].bind(c);
+    c[key] = function (s,x,y,...args) {
+      if ((x === 1262 || x === 1264) && y === 706 &&
+          typeof s === 'string' && s.startsWith('V4.'))
+        return drawText('V4.18 · Shift chạy nhanh hơn 50% · E chuyền cao',1260,y,...args);
+      return drawText(s,x,y,...args);
+    };
+  }
+})();
