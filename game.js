@@ -6865,3 +6865,118 @@ function netRender(){
     };
   }
 })();
+
+
+// Volley Club V4.20 • Dán một lần vào cuối game.js sau V4.19
+;(() => {
+  if (BallPhysics.v420) return;
+  BallPhysics.v420 = true;
+
+  // Cú tung có độ cao cố định. Phần xem trước dùng cùng vận tốc với bóng thật.
+  const tossPower = .68;
+  const velocity0 = tossVelocity;
+  tossVelocity = function (p,f) {
+    const local = p===server && (human(p) || (online.mode==='guest' && p===me));
+    return velocity0(p,local ? tossPower : f);
+  };
+
+  // Chuột trái, J và nút Đánh trên màn hình cảm ứng dùng chung một lần bấm.
+  const sendAction = netAction;
+  netAction = function (k,on) {
+    if (k!==0) return sendAction(k,on);
+    if (on && online.mode==='guest' && !me?.exhausted)
+      netSafeSend(online.conn,{t:'action',k:0,on:true});
+  };
+  primary = function (on) {
+    if (!on || !me || me.exhausted) return;
+    if (online.mode==='guest') return netAction(0,true);
+    hold=prep=false;
+    tossForce=0;
+    if (!setting && setkey<=0) charge=0;
+    if (phase==='serve') {
+      if (server===me) toss(tossPower);
+      return;
+    }
+    if (phase!=='live' && !(phase==='toss' && me===server)) return;
+    // Trên không chỉ xét lần bấm ở bước vật lý kế tiếp. Đỡ dưới đất có dung sai ngắn.
+    left=me.y>0 || me.vy>0 ? 1.5*dt : .13;
+  };
+
+  // Cú đập cắm chỉ xét khi người chơi thực sự với tới bóng trong pha đấu.
+  // Góc ngắm và va chạm vẫn do mô phỏng gốc xử lý. Không thêm dấu căn thời điểm.
+  function inTime(p) {
+    const height=b.y-p.y;
+    return phase==='live' && p.y>0 && abs(p.vy)<=3.1 &&
+      b.vy<0 && b.y>=NET+R+.44 && height>=1.55 && height<=2.32;
+  }
+  const touch0=touch, strike0=strike;
+  let hitter=null;
+  touch=function (p,kind,target,power,bend,advance) {
+    if (!human(p) || (kind!=='spike' && kind!=='bump'))
+      return touch0(p,kind,target,power,bend,advance);
+    const jumping=kind==='spike';
+    const timed=jumping && inTime(p);
+    const previous=hitter;
+    hitter=timed ? p : null;
+    const force=timed ? 1 : jumping ? .48 : .55;
+    try { return touch0(p,kind,target,force,bend,advance); }
+    finally { hitter=previous; }
+  };
+  strike=function (target,seconds,bend,kind,power) {
+    if (hitter && kind==='spike') {
+      const side=hitter.s;
+      // Khi ngắm tự động, ưu tiên nửa sân đối thủ và bảo đảm đủ chiều sâu.
+      if (autoTarget && !fixedAim) {
+        const clearance=NET+R+.08;
+        const depth=b.z*side*(clearance-R)/(b.y-clearance);
+        const z=max(-side*target.z,min(L-.28,max(1.45,depth)));
+        target=pos(target.x,-side*z);
+      }
+      // Đổi xung lực ở lần tiếp xúc duy nhất, không kéo bóng về đích giữa đường.
+      const range=dist(b,target), fall=b.y-R;
+      // Đường chéo dài cần rút ngắn thời gian bay để bóng rời tay hướng xuống
+      // sau khi bộ tính vận tốc bù trọng lực và độ xoáy thuận.
+      const bias=.65+.145*range;
+      const maxTime=(sqrt(bias*bias+2*g*fall)-bias)/g;
+      const flight=cut(hypot(range,fall)/31.5,.17,maxTime);
+      return strike0(target,flight,bend,kind,1);
+    }
+    return strike0(target,seconds,bend,kind,power);
+  };
+
+  // Cập nhật hướng dẫn. Giữ lấy đà Space, chuyền cao E và tâm bóng rơi cũ.
+  const banner0=banner, text0=txt;
+  banner=function (label,y,...args) {
+    if (y===655 && me===server && !me.exhausted &&
+        (phase==='serve' || phase==='toss')) {
+      const hit=touchUI?'Chạm nút Đánh':'Bấm chuột trái';
+      const jumpKey=touchUI?'nút Nhảy':'Space';
+      const message=phase==='serve'
+        ? hit+' để tung bóng   ·   '+Math.ceil(15-clock)+'s'
+        : hit+' để phát   ·   '+jumpKey+' để nhảy';
+      rect(400,y-23,480,46,'#112647ed',20);
+      return txt(message,640,y-2,20,white);
+    }
+    return banner0(label,y,...args);
+  };
+  txt=function (s,x,y,...args) {
+    if (scene==='help') {
+      if (x===332 && y===498)
+        s='Bấm trái để tung bóng. Bấm lần nữa để phát đứng hoặc nhảy rồi bấm để phát.';
+      if (x===199 && y===532) {
+        s='Đập đúng nhịp để bóng cắm nhanh. Kéo chuột giữa để xoay, giữ thêm Alt để dịch, V để đặt lại.';
+        x=200;
+      }
+      if (s==='Đỡ bóng hoặc đập khi trên không') s='Bấm để đỡ hoặc đập khi nhảy';
+    }
+    return text0(s,x,y,...args);
+  };
+  for (const key of ['fillText','strokeText']) {
+    const drawText=c[key].bind(c);
+    c[key]=function (s,x,y,...args) {
+      if ((x===1262 || x===1264) && y===706 && typeof s==='string' && s.startsWith('V4.'))
+        return drawText('V4.20 · Bấm để đánh · Đập cắm đúng nhịp',1260,y,...args);
+      return drawText(s,x,y,...args);
+    };
+  }
+})();
