@@ -1,7 +1,7 @@
 'use strict';
 const {abs,sin,cos,atan2,PI,sqrt,hypot,min,max,exp,round,floor,random:rand}=Math,TAU=2*PI;
 const cut=(v,a=0,b=1)=>max(a,min(b,v)),rn=()=>rand()*2-1,dist=(p,q)=>hypot(p.x-q.x,p.z-q.z),pos=(x,z,y=0)=>({x,y,z}),idx=s=>s>0?0:1;
-const dt=1/120,g=16.8,R=.225,NET=2.37;
+const dt=1/120,g=16.8,R=.27,NET=2.37;
 // Player kits are shared by Locker, CPU players and network snapshots.
 const looks=[
  {skin:0,hair:0,tone:0,top:0,face:0,trim:0,num:7,acc:0},
