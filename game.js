@@ -6404,3 +6404,251 @@ function netRender(){
     try { board(); } finally { txt = text; }
   };
 })();
+
+
+// Volley Club V4.16 • Dán một lần vào cuối game.js sau V4.15
+;(() => {
+  if (BallPhysics.v416) return;
+  BallPhysics.v416 = true;
+  const note='V4.16 · Tâm bóng rơi · Đội trưởng';
+
+  // Giữ vệt bay và hiệu ứng va chạm. Vẽ bóng và tâm một lần.
+  const beforeDraw=BallEffects.draw;
+  BallEffects.draw=function(p,path,t,project,eye,options={}) {
+    if (scene==='ballLab') return beforeDraw(p,path,t,project,eye,options);
+    beforeDraw(p,path,t,project,eye,{...options,hidden:true});
+    if (options.hidden) return;
+    const [x,y,k]=project(p.x,p.y,p.z), r=k*R;
+    if (!(r>0)) return;
+    const falling=(phase==='toss'||phase==='live') && !p.resting && p.vy<0;
+    c.save();
+    try {
+      const hit=p.events.findLast(e=>e.kind==='hit' && t>=e.at && t-e.at<.2);
+      if (hit) {
+        const glow=c.createRadialGradient(x,y,r*.85,x,y,r*2.15);
+        glow.addColorStop(0,'#ffffd7cf');glow.addColorStop(1,'#fffeca00');
+        c.save();c.globalAlpha=hit.intensity*cut(1-(t-hit.at)/.2);
+        oval(x,y,r*2.15,r*2.15,glow);c.restore();
+      }
+      if (falling) {
+        const a=max(20,r*1.97);
+        const rim=cut(a*.072,1.9,4.6);
+        c.lineCap='butt';
+        // Vành hồng và bốn mảng xanh ôm bên ngoài bóng.
+        const inner=r+max(3,r*.225), band=max(2.5,r*.32);
+        oval(x,y,inner,inner,null,ink,band+2.7);
+        oval(x,y,inner,inner,null,'#ff2da0',band);
+        for(let j=0;j<4;j++){
+          const ang=j*PI/2;
+          for(const [color,w] of [[ink,band+2.4],['#57e9ff',band]]) {
+            c.beginPath();c.arc(x,y,inner,ang+.27,ang+PI/2-.27);
+            fill(null,color,w);
+          }
+        }
+        // Vòng trắng có vạch dài và hai nấc ngắn ở mỗi bên.
+        c.lineCap='round';
+        c.translate(x,y);
+        for (const [color,w] of [['#08122ec7',rim+2.2],[white,rim]]) {
+          oval(0,0,a,a,null,color,w);
+          for(const s of [-1,1]){
+            line(0,s*a,0,s*a*.69,color,w);
+            line(s*a,0,s*a*.65,0,color,w);
+            for (const d of [.74,.88])
+              line(s*a*d,-a*.075,s*a*d,a*.075,color,max(1.25,w*.7));
+          }
+        }
+        c.translate(-x,-y);
+      }
+      BallModel.draw(x,y,r,p.q,eye);
+    } finally {c.restore();}
+  };
+
+  // Mỗi đội có một hàng đợi riêng theo thứ tự người thật vào đội.
+  const initial=['Chủ nhà','Khách'];
+  const side=slot=>slot<4?0:1;
+  const clean=value=>typeof value!=='string'?'':Array.from(
+    value.slice(0,128).normalize('NFC')
+      .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g,'')
+      .trim().replace(/\s+/g,' ')
+  ).slice(0,16).join('').trim();
+  let queues=[[],[]], names=initial.slice(), draftName=null;
+  const bound=new WeakSet();
+  function reset() {
+    queues=[[],[]]; names=initial.slice(); draftName=null;
+  }
+  const connect0=netConnect, leave0=netLeave;
+  netConnect=function(...args) {
+    if (!online.mode && !online.loading) reset();
+    return connect0(...args);
+  };
+  netLeave=function(...args) {
+    reset();
+    return leave0(...args);
+  };
+  // Dữ liệu tên đội đi cùng thiết lập phòng và trạng thái trận đấu.
+  const originalTeams=Object.getOwnPropertyDescriptor(settings,'vcTeams');
+  Object.defineProperty(settings,'vcTeams',{
+    configurable:true, enumerable:false,
+    get:()=>names.slice(),
+    set:values=>{
+      if(online.mode!=='guest' || !Array.isArray(values))return;
+      names=initial.map((d,i)=>clean(values[i])||d);
+      originalTeams?.set?.call(settings,names);
+    }
+  });
+  const config0=netConfig;
+  netConfig=()=>({...config0(),vcTeams:names.slice()});
+
+  function rename(player,team,value) {
+    if (online.mode!=='host' || online.started) return;
+    if (player!==online && (!player.conn.open || online.peers.get(player.conn.peer)!==player)) return;
+    // Quyền được xét theo kết nối và đội thực tế, không dựa vào tên người chơi.
+    if (team!==side(player.slot) || queues[team][0]!==player) return;
+    const title=clean(value);
+    if (!title || title===names[team]) return;
+    names[team]=title;
+    netLobby();
+  }
+  netLobby=function () {
+    if (online.mode!=='host') return;
+    const all=[online,...online.peers.values()];
+    for (const i of [0,1]) {
+      const members=all.filter(r=>side(r.slot)===i);
+      queues[i]=queues[i].filter(r=>members.includes(r));
+      for (const r of members) if(!queues[i].includes(r)) queues[i].push(r);
+    }
+    const list=all.map(r=>({
+      slot:r.slot, host:r===online,
+      name:r===online ? online.savedName||'Chủ phòng' : r.name,
+      leader:queues[side(r.slot)][0]===r
+    }));
+    online.roster=list;
+    for (const r of online.peers.values()) {
+      if (!bound.has(r.conn) && typeof r.conn.on==='function') {
+        bound.add(r.conn);
+        r.conn.on('data',m=>{
+          if (m?.t==='vcRename') rename(r,m.team,m.value);
+        });
+      }
+      netSafeSend(r.conn,{t:'lobby',config:netConfig(),roster:list,
+        started:online.started,slot:r.slot});
+    }
+    netRender();
+  };
+
+  const render0=netRender;
+  netRender=function () {
+    const old=document.activeElement;
+    const focused=old?.className==='vc-captain-input';
+    const cursor=focused?[old.selectionStart,old.selectionEnd]:null;
+    render0();
+    const panel=online.panel;
+    if (!panel || panel.hidden || !online.mode || online.loading) return;
+    const box=panel.querySelector('.box');
+    if (!box) return;
+    const heads=box.querySelectorAll('.row strong');
+    if (heads.length!==2) return;
+    for(const button of box.querySelectorAll('button'))
+      if (button.textContent==='Lưu tên hai đội') button.remove();
+
+    const roster=online.roster||[];
+    const myTeam=side(online.slot);
+    const canEdit=!online.started && roster.some(r=>r.slot===online.slot && r.leader);
+    if (!canEdit || draftName?.team!==myTeam) draftName=null;
+    heads.forEach((title,i)=>{
+      const card=title.parentElement;
+      for (const field of card.querySelectorAll('input')) field.remove();
+      const rosterSide=roster.filter(r=>side(r.slot)===i);
+      title.textContent=names[i]+' · '+rosterSide.length+'/'+settings.n;
+      title.style.overflowWrap='anywhere';
+      const rows=card.querySelectorAll('p');
+      for (const r of rosterSide) {
+        const row=rows[r.slot%4];
+        if (!row) continue;
+        row.style.overflowWrap='anywhere';
+        row.textContent=(r.slot===online.slot?'● ':'')+r.name;
+        if (r.host || r.leader) {
+          const badge=document.createElement('small');
+          badge.textContent=[r.leader?'★ Đội trưởng':'',r.host?'Chủ phòng':'']
+            .filter(Boolean).join(' · ');
+          Object.assign(badge.style,{fontSize:'12px',fontWeight:'800',color:i?'#8d1851':'#096045'});
+          row.appendChild(badge);
+        }
+      }
+      if (!canEdit || i!==myTeam) return;
+      const field=document.createElement('input');
+      field.className='vc-captain-input';
+      field.maxLength=16;field.value=draftName?.value??names[i];
+      field.setAttribute('aria-label','Tên đội của bạn');
+      field.placeholder='Tên đội';
+      Object.assign(field.style,{boxSizing:'border-box',minWidth:'0',fontSize:'15px'});
+      const button=document.createElement('button');
+      button.textContent='Đổi tên đội';
+      button.className='blue';
+      function refresh() {
+        const value=clean(field.value);
+        button.disabled=!value || value===names[i];
+        button.style.opacity=button.disabled?'.55':'1';
+      }
+      field.oninput=()=>{draftName={team:i,value:field.value};refresh();};
+      button.onclick=()=>{
+        const value=clean(field.value);
+        if (!value || value===names[i] || online.started || side(online.slot)!==i) return;
+        draftName=null;
+        if (online.mode==='host') rename(online,i,value);
+        else if (online.mode==='guest') netSafeSend(online.conn,{t:'vcRename',team:i,value});
+      };
+      field.onkeydown=e=>{
+        if(e.key==='Enter' && !e.isComposing){e.preventDefault();button.onclick();}
+      };
+      card.appendChild(field);card.appendChild(button);refresh();
+      if (focused && draftName?.team===i) {
+        field.focus({preventScroll:true});
+        field.setSelectionRange?.(...cursor);
+      }
+    });
+  };
+
+  // Bảng điểm dùng cùng tên trên chủ phòng và máy khách.
+  const board0=scoreLine, text0=txt;
+  function label(s,x,y,size,width,color,edge) {
+    c.save();
+    c.font='900 '+size+'px "Segoe UI",Arial,sans-serif';
+    c.textAlign='center'; c.textBaseline='middle';
+    if (edge) { c.strokeStyle=ink; c.lineWidth=edge; c.strokeText(s,x,y,width); }
+    c.fillStyle=color; c.fillText(s,x,y,width);
+    c.restore();
+  }
+  scoreLine=function () {
+    if (!online.mode) return board0();
+    rect(367,11,546,49,'#111522',21,ink,2);
+    names.forEach((s,i)=>{
+      const x=i?709:369;
+      rect(x,13,202,45,i?'#ff77bb':'#66fc95',18);
+      label(s,x+101,35,18,186,ink);
+      if (serveSide===(i?-1:1)) volley(i?929:351,35,12,.25);
+    });
+    txt(score.join('  –  '),640,34,25,white);
+    const set=history.length+(wonSet?0:1);
+    const bo3=settings.vcBO3!==false;
+    const line=bo3?'BO3   ·   Set '+set+'   ·   '+sets.join(' – ')+'   ·   15 điểm':'Nhanh · 5 điểm';
+    const w=bo3?272:176;
+    rect(640-w/2,64,w,24,'#111522',12);
+    txt(line,640,75,14,white);
+  };
+  txt=function (s,x,y,...args) {
+    if(online.mode && y===277 && (s==='CHỦ NHÀ +1'||s==='ĐỘI KHÁCH +1'))
+      return label(names[idx(winner)]+' +1',640,y,54,820,winner===1?green:pink,9);
+    return text0(s,x,y,...args);
+  };
+
+  // Các bản cũ vẽ ghi chú bằng nhiều hàm riêng. Đổi đúng dòng ở góc phải.
+  for (const key of ['fillText','strokeText']) {
+    const drawText=c[key].bind(c);
+    c[key]=function (s,x,y,...args) {
+      if ((x===1264 || x===1262) && y===706 && typeof s==='string' && s.startsWith('V4.'))
+        s=note;
+      return drawText(s,x,y,...args);
+    };
+  }
+})();
