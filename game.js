@@ -1624,7 +1624,7 @@ function home(){
  oval(906,642,144+lift,18,'#0b236657');avatar(mannequin(outfit),979,578+lift,203,-.27,.025,true);
  volley(735,130+8*cos(time*2.45),83,time*.78);
  btn(114,388,453,88,'Vào sân',()=>scene='setup',blue,white,38,'play');
- btn(114,504,218,70,'Locker',openLocker,white,ink,26,'jersey');
+ btn(114,504,218,70,'Nhân vật',openLocker,white,ink,26,'jersey');
  btn(349,504,218,70,'Cách chơi',()=>{previous=scene;scene='help'},white,ink,23,'help');
  btn(114,595,453,65,'Multiplayer',netOpen,'#142c59',white,27);btn(35,27,195,51,'Thử bóng 3D',BallLab.open,white,ink,21);txt('V4 · 3D',1227,683,15,white,'right',900,ink,3)
 }
