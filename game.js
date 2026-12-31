@@ -2217,7 +2217,7 @@ function netRender(){
   BallPhysics.visualV42 = true;
 
   const HEIGHT = 0.92;
-  const NOTE = "V4.4 · Âm thanh sân đấu · Locker gọn";
+  const NOTE = "V4.5 · Thêm 5 mẫu cầu thủ 3D";
 
 ;(() => {
   // ===== SOFT BALL V4.3 =====
@@ -3049,6 +3049,847 @@ function netRender(){
     }
 
     source.start();
+  };
+
+})();
+
+
+// ===== VOLLEY CLUB V4.5 =====
+;(() => {
+  if (BallPhysics.v45) return;
+  BallPhysics.v45 = true;
+
+  const version = 'V4.5 · Thêm 5 mẫu cầu thủ 3D';
+
+  const designs = [
+    {
+      name: 'Đỏ xanh',
+      hair: '#241c18',
+      cut: 'slick',
+      shirt: '#e32433',
+      shorts: '#d92032',
+      socks: '#176243',
+      shoe: '#efeff2',
+      collar: '#176243',
+      number: '#ffdf48',
+      skin: '#e4b28a',
+      eye: '#553a29',
+      beard: '',
+      smile: .06,
+      jaw: .310,
+      eyes: .95,
+      brow: .012,
+      nose: .99
+    },
+    {
+      name: 'Trắng lam',
+      hair: '#493022',
+      cut: 'swept',
+      shirt: '#f7f7f3',
+      stripe: '#5abce0',
+      shorts: '#eceff2',
+      socks: '#f6f7f8',
+      shoe: '#272b37',
+      collar: '#4eaace',
+      number: '#18293c',
+      skin: '#e3b28c',
+      eye: '#584030',
+      beard: '#825334',
+      smile: .12,
+      jaw: .322,
+      eyes: .86,
+      brow: .005,
+      nose: 1.04
+    },
+    {
+      name: 'Lam đậm',
+      hair: '#30251f',
+      cut: 'buzz',
+      shirt: '#254db3',
+      shorts: '#f4f5f8',
+      socks: '#d83945',
+      shoe: '#bd914d',
+      collar: '#e6e9f2',
+      number: '#ffffff',
+      skin: '#bd855d',
+      eye: '#463327',
+      beard: '',
+      smile: 1,
+      jaw: .347,
+      eyes: .83,
+      brow: .017,
+      nose: 1.14
+    },
+    {
+      name: 'Vàng xanh',
+      hair: '#33241d',
+      cut: 'shortcurl',
+      shirt: '#f8d837',
+      shorts: '#2165b8',
+      socks: '#f4f3eb',
+      shoe: '#d6b23d',
+      collar: '#22904e',
+      number: '#176d48',
+      skin: '#c68f65',
+      eye: '#463126',
+      beard: '#65432e',
+      smile: .15,
+      jaw: .292,
+      eyes: .92,
+      brow: .023,
+      nose: .94
+    },
+    {
+      name: 'Xanh đỏ',
+      hair: '#3f2b22',
+      cut: 'curls',
+      shirt: '#223e79',
+      stripe: '#bd3454',
+      shorts: '#24376c',
+      socks: '#273f78',
+      shoe: '#3595c8',
+      collar: '#e9b64b',
+      number: '#ffdd66',
+      skin: '#b87950',
+      eye: '#503326',
+      beard: '',
+      smile: .38,
+      jaw: .313,
+      eyes: 1.28,
+      brow: .004,
+      nose: .9
+    }
+  ];
+
+  const kits = [
+    [1, 7, 1],
+    [1, 10, 7],
+    [2, 10, 6],
+    [2, 10, 4],
+    [3, 19, 6]
+  ];
+
+  const firstNew = looks.length;
+
+  kits.forEach(([skin, num, top], i) => {
+    looks.push({
+      skin,
+      num,
+      top,
+      hair: 3,
+      tone: 1,
+      face: 1,
+      trim: 1,
+      acc: 0,
+      model: i + 1
+    });
+  });
+
+  // ===== MULTIPLAYER =====
+
+  if (typeof netKit === 'function') {
+    const readKit = netKit;
+
+    netKit = function (s) {
+      const k = readKit(s);
+
+      if (
+        Number.isInteger(s?.model) &&
+        s.model >= 1 &&
+        s.model <= designs.length
+      ) {
+        k.model = s.model;
+      }
+
+      return k;
+    };
+  }
+
+  // ===== MODEL ENGINE =====
+
+  const originalAvatar = avatar;
+
+  const B0 = toon.blob;
+  const T0 = toon.rod;
+  const R0 = toon.render;
+
+  let active = null;
+
+  const shade = (hex, f) => {
+    const n = parseInt(hex.slice(1), 16);
+
+    return '#' + [
+      n >> 16,
+      n >> 8 & 255,
+      n & 255
+    ].map(v =>
+      Math.max(
+        0,
+        Math.min(255, Math.round(v * f))
+      ).toString(16).padStart(2, '0')
+    ).join('');
+  };
+
+  avatar = function (
+    p, u, v, S, yaw,
+    el = 0,
+    hero = false,
+    headOnly = false
+  ) {
+    const before = active;
+    const d = designs[p.kit.model - 1];
+
+    active = d ? { d, p, headOnly } : null;
+
+    try {
+      return originalAvatar(
+        p, u, v, S, yaw,
+        el, hero, headOnly
+      );
+    } finally {
+      active = before;
+    }
+  };
+
+  // ===== BODY / UNIFORM =====
+
+  toon.blob = function (...a) {
+    if (!active) return B0(...a);
+
+    const d = active.d;
+
+    if (a[8] === 2) return;
+
+    if (a[7] === 5)
+      a[6] = d.shoe;
+
+    else if (a[7] === 7)
+      a[6] = d.shirt;
+
+    else if (a[6] === skins[active.p.kit.skin])
+      a[6] = d.skin;
+
+    return B0(...a);
+  };
+
+  toon.rod = function (
+    A, B, r, t, col, id,
+    mode = 0, axial = false
+  ) {
+    if (!active) {
+      return T0(A, B, r, t, col, id, mode, axial);
+    }
+
+    const d = active.d;
+
+    if (mode === 2) return;
+
+    if (id === 6) {
+      col = d.shorts;
+    } else if (id === 7) {
+      col = d.shirt;
+    } else if (id === 30 && mode === 1) {
+      col = d.number;
+
+      const lift = q => [
+        q[0],
+        q[1],
+        q[2] + Math.sign(q[2]) * .024
+      ];
+
+      A = lift(A);
+      B = lift(B);
+
+    } else if (col === skins[active.p.kit.skin]) {
+      col = d.skin;
+    }
+
+    // Tất chân
+
+    if (
+      (id === 2 || id === 4) &&
+      r === .052 &&
+      t === .045
+    ) {
+      const joint = f =>
+        A.map((n, i) => n + (B[i] - n) * f);
+
+      T0(A, joint(.25), r, .050, d.skin, id, mode);
+
+      T0(
+        joint(.25), joint(.43),
+        .052, .05, d.collar, id, mode
+      );
+
+      T0(
+        joint(.43), B,
+        .05, .046, d.socks, id, mode
+      );
+
+      return;
+    }
+
+    return T0(A, B, r, t, col, id, mode, axial);
+  };
+
+  // ===== 3D HEAD =====
+
+  function head(d, p) {
+    const skin = d.skin;
+    const hair = d.hair;
+
+    const dark = shade(skin, .67);
+    const light = shade(skin, 1.07);
+
+    const B = (x, y, z, w, h, depth, c, id = 12) =>
+      B0(x, y, z, w, h, depth, c, id, 2);
+
+    const T = (a, b, r, t, c, id = 31) =>
+      T0(a, b, r, t, c, id, 2);
+
+    // Đầu và hàm
+
+    B(0, .004, 0, .408, .382, .354, skin);
+    B(0, -.17, .045, d.jaw, .239, .302, skin);
+
+    for (const side of [-1, 1]) {
+      B(
+        side * .395, -.083, .015,
+        .071, .087, .066, skin
+      );
+
+      B(
+        side * .425, -.083, .058,
+        .032, .046, .015, dark, 31
+      );
+    }
+
+    // ===== HAIR =====
+
+    const buzz = d.cut === 'buzz';
+
+    const curls =
+      d.cut === 'curls' ||
+      d.cut === 'shortcurl';
+
+    const highHair = d.cut === 'curls';
+
+    B(
+      0, .145, -.16,
+      .405, .25, .27, hair, 13
+    );
+
+    B(
+      0,
+      buzz ? .272 : curls ? .286 : .305,
+      -.024,
+      .399,
+      buzz ? .120 : curls ? .143 : .176,
+      .331,
+      hair, 13
+    );
+
+    for (const s of [-1, 1]) {
+      B(
+        s * .341,
+        buzz ? .149 : .14,
+        -.065,
+        .065,
+        buzz ? .116 : .148,
+        .214,
+        shade(hair, buzz || curls ? 1.25 : 1.10),
+        13
+      );
+
+      if (!buzz && !curls) {
+        T(
+          [s * .315, .289, .21],
+          [s * .348, .08, .17],
+          .071, .026, hair, 13
+        );
+      }
+    }
+
+    // Tóc xoăn
+
+    if (curls) {
+      for (let i = 0; i < 31; i++) {
+        const a = i * 2.39996;
+        const rad = Math.sqrt(i / 31);
+
+        const x = .366 * rad * Math.cos(a);
+        const z = .297 * rad * Math.sin(a);
+
+        const y =
+          .388 +
+          (highHair ? .12 : .055) *
+          (1 - rad * rad);
+
+        const rr = highHair ? .090 : .071;
+
+        const c =
+          highHair && i % 3 !== 0
+            ? shade('#a47743', .9 + .12 * Math.sin(i))
+            : shade(hair, 1 + .10 * Math.sin(i));
+
+        B(x, y, z, rr, rr * .88, rr, c, 13);
+
+        B(
+          x + .018,
+          y + .035,
+          z + .019,
+          rr * .50,
+          rr * .48,
+          rr * .48,
+          shade(c, 1.12),
+          13
+        );
+      }
+
+    } else if (buzz) {
+
+      // Tóc cắt ngắn
+
+      for (let i = 0; i < 18; i++) {
+        const a = i * 2.39996;
+        const r = Math.sqrt(i / 18);
+
+        B(
+          .338 * r * Math.cos(a),
+          .328 + .060 * (1 - r * r),
+          .27 * r * Math.sin(a),
+          .065, .044, .064,
+          shade(hair, 1.06 + .07 * Math.sin(i)),
+          13
+        );
+      }
+
+    } else {
+
+      // Tóc vuốt và tóc rẽ ngôi
+
+      for (let i = 0; i < 8; i++) {
+        const x = -.31 + i * .08;
+        const y = .295 + .050 * Math.cos(i * .43);
+
+        const c = shade(
+          hair, .98 + (i % 3) * .11
+        );
+
+        const q = d.cut === 'slick' ? .10 : -.12;
+
+        B(
+          x, y + .063, .09,
+          .098, .099, .205, c, 13
+        );
+
+        T(
+          [x, y - .025, .298],
+          [x + q, y + .115, .044],
+          .052, .032, shade(c, 1.10), 13
+        );
+      }
+    }
+
+    // ===== FACE =====
+
+    const Z = (x, y) => Math.max(
+      .354 * Math.sqrt(Math.max(
+        0,
+        1 - (x / .408) ** 2 -
+        ((y - .004) / .382) ** 2
+      )),
+      .045 + .302 * Math.sqrt(Math.max(
+        0,
+        1 - (x / d.jaw) ** 2 -
+        ((y + .17) / .239) ** 2
+      ))
+    );
+
+    const mark = (
+      x, y, X, Y, r, col, offset = .014
+    ) => T(
+      [x, y, Z(x, y) + offset],
+      [X, Y, Z(X, Y) + offset],
+      r, r, col
+    );
+
+    // Râu
+
+    if (d.beard) {
+      for (let i = 0; i < 13; i++) {
+        const a = Math.PI * i / 12;
+
+        const x =
+          (d.cut === 'swept' ? .279 : .248) *
+          Math.cos(a);
+
+        const y =
+          -.137 -
+          (d.cut === 'swept' ? .172 : .187) *
+          Math.sin(a);
+
+        B(
+          x, y, Z(x, y) - .017,
+          .071, .057, .035,
+          shade(d.beard, .94 + .08 * Math.sin(i)),
+          12
+        );
+      }
+
+      for (const s of [-1, 1]) {
+        mark(
+          s * .025, -.189,
+          s * .107, -.174,
+          .022, d.beard, .019
+        );
+
+        mark(
+          s * .107, -.174,
+          s * .148, -.22,
+          .022, d.beard, .019
+        );
+      }
+    }
+
+    // Mắt và lông mày
+
+    const shut =
+      p.exhausted ||
+      (time + .71 * p.ai) % 5.5 > 5.379;
+
+    for (const s of [-1, 1]) {
+      const x = s * .151;
+      const y = -.024;
+      const z = Z(x, y);
+
+      const brow =
+        d.cut === 'curls' ? .025 : .02;
+
+      mark(
+        x - s * .074, .065 - d.brow,
+        x + s * .031, .074 + d.brow,
+        brow, hair, .016
+      );
+
+      mark(
+        x + s * .031, .074 + d.brow,
+        x + s * .084, .058,
+        brow * .83, hair, .016
+      );
+
+      if (shut) {
+        mark(
+          x - .065, y,
+          x + .065, y,
+          .012, shade(hair, .72)
+        );
+      } else {
+        B(
+          x, y, z + .008,
+          .081, .050 * d.eyes, .027,
+          dark, 31
+        );
+
+        B(
+          x, y, z + .019,
+          .075, .042 * d.eyes, .024,
+          '#f9f2df', 31
+        );
+
+        B(
+          x - s * .005, y, z + .038,
+          .032, .035 * d.eyes, .020,
+          d.eye, 31
+        );
+
+        B(
+          x - s * .005, y, z + .053,
+          .019, .024 * d.eyes, .013,
+          '#201613', 31
+        );
+
+        B(
+          x - .013, y + .012, z + .067,
+          .008, .009, .005,
+          '#ffffff', 31
+        );
+
+        mark(
+          x - .067, y + .032 * d.eyes,
+          x + .065, y + .032 * d.eyes,
+          .007, hair, .030
+        );
+      }
+    }
+
+    // Mũi
+
+    B(
+      0, -.087, Z(0, -.087) - .021,
+      .038 * d.nose, .085, .047,
+      light, 31
+    );
+
+    B(
+      0, -.145, Z(0, -.145) + .024,
+      .051 * d.nose, .038, .052,
+      skin, 31
+    );
+
+    for (const s of [-1, 1]) {
+      B(
+        s * .030 * d.nose,
+        -.164,
+        Z(s * .030, -.164) + .024,
+        .012, .008, .016, dark, 31
+      );
+    }
+
+    // Miệng và biểu cảm
+
+    const smile = p.exhausted ? 0 : d.smile;
+    const w = .087 + .048 * smile;
+    const y = -.232;
+
+    for (let i = 0; i < 8; i++) {
+      const a = i / 4 - 1;
+      const b = a + .25;
+
+      const F = n => y + .044 * smile * n * n;
+
+      mark(
+        a * w, F(a),
+        b * w, F(b),
+        .016, shade(skin, .59), .021
+      );
+
+      if (smile > .5) {
+        mark(
+          a * w, F(a) - .009,
+          b * w, F(b) - .009,
+          .010, '#fff9ec', .032
+        );
+      }
+    }
+
+    B(
+      0, y - .032,
+      Z(0, y - .032) + .008,
+      .061, .013, .017,
+      shade(skin, .82), 31
+    );
+  }
+
+  // ===== JERSEY DETAILS =====
+
+  function jersey(d) {
+    if (d.stripe) {
+      for (const side of [-1, 1]) {
+        const stripes =
+          d.cut === 'swept'
+          ? [-.115, 0, .115]
+          : [-.105, .105];
+
+        for (const center of stripes) {
+          for (let i = -2; i <= 2; i++) {
+            const x = center + i * .016;
+
+            const surface = y =>
+              side * Math.sqrt(Math.max(
+                .001,
+                (.226 - (y - .652) * .064) ** 2 - x * x
+              ));
+
+            T0(
+              [x, .669, surface(.669) + side * .004],
+              [x, 1.09, surface(1.09) + side * .004],
+              .013, .013, d.stripe, 7, 1
+            );
+          }
+        }
+      }
+    }
+
+    // Viền cổ áo
+
+    for (const s of [-1, 1]) {
+      T0(
+        [0, 1.075, s * .197],
+        [.10, 1.141, s * .176],
+        .016, .015, d.collar, 30, 1
+      );
+
+      T0(
+        [0, 1.075, s * .197],
+        [-.10, 1.141, s * .176],
+        .016, .015, d.collar, 30, 1
+      );
+    }
+  }
+
+  toon.render = function (...args) {
+    if (active) {
+      if (!active.headOnly)
+        jersey(active.d);
+
+      head(active.d, active.p);
+    }
+
+    return R0(...args);
+  };
+
+  // ===== LOCKER 8 MẪU =====
+
+  locker = function () {
+    rect(0, 0, 1280, 720, '#eaf1ff');
+
+    txt('Locker', 52, 48, 39, ink, 'left');
+
+    panel(36, 86, 510, 575);
+
+    oval(291, 545, 154, 21, '#b4c6df');
+    oval(291, 542, 119, 12, '#1c3258');
+
+    avatar(
+      mannequin(draft),
+      291, 541, 190, rotation, .025
+    );
+
+    txt(
+      'Kéo chuột để xoay',
+      291, 601, 17, '#49607a'
+    );
+
+    panel(563, 86, 678, 575);
+
+    txt('Mẫu 3D', 590, 120, 26, ink, 'left');
+
+    looks.forEach((kit, i) => {
+      const x = 585 + (i % 4) * 159;
+      const y = 149 + Math.floor(i / 4) * 185;
+
+      const picked =
+        Object.keys(kit).every(
+          k => k === 'num' || draft[k] === kit[k]
+        ) &&
+        (draft.model || 0) === (kit.model || 0);
+
+      const name =
+        i < firstNew
+          ? 'Mẫu ' + (i + 1)
+          : designs[i - firstNew].name;
+
+      const hot = zone(
+        x, y, 147, 174,
+        () => {
+          draft = { ...kit, num: draft.num };
+          rotation = -.22;
+        },
+        name
+      );
+
+      rect(
+        x, y, 147, 174,
+        picked ? '#dceeff' :
+        hot ? '#fff5c6' : white,
+        16,
+        picked ? blue : '#d2dbec',
+        picked ? 4 : 2
+      );
+
+      avatar(
+        mannequin({ ...kit, num: draft.num }),
+        x + 73.5, y + 143, 59, -.19, .025
+      );
+
+      txt(
+        name,
+        x + 73.5, y + 157, 16,
+        picked ? blue : ink
+      );
+    });
+
+    // Số áo
+
+    txt('Số áo', 589, 548, 22, ink, 'left');
+
+    const change = d => {
+      draft.num = (
+        (Math.round(draft.num || 7) - 1 + d + 99) % 99
+      ) + 1;
+    };
+
+    btn(735, 524, 58, 47, '−', () => change(-1));
+
+    rect(
+      803, 524, 86, 47,
+      '#eaf1ff', 12, '#d2dbec', 2
+    );
+
+    txt(draft.num, 846, 547, 29);
+
+    btn(899, 524, 58, 47, '+', () => change(1));
+
+    btn(
+      588, 589, 180, 48,
+      'Thoát',
+      () => scene = 'home',
+      white, ink, 20
+    );
+
+    btn(
+      785, 589, 433, 48,
+      'Lưu và thoát',
+      () => {
+        outfit = { ...draft };
+        save();
+        scene = 'home';
+      },
+      blue, white, 22
+    );
+
+    txt(version, 1264, 706, 11, ink, 'right', 700);
+  };
+
+  // ===== XOAY NHÂN VẬT TRONG LOCKER =====
+
+  const pointer = canvas.onpointerdown;
+
+  canvas.onpointerdown = function (e) {
+    if (scene !== 'locker')
+      return pointer.call(canvas, e);
+
+    e.preventDefault();
+    canvas.focus();
+    enableAudio();
+    coords(e);
+
+    touchUI = e.pointerType === 'touch';
+
+    canvas.setPointerCapture(e.pointerId);
+
+    for (const el of [...buttons].reverse()) {
+      if (
+        mx > el.x &&
+        mx < el.x + el.w &&
+        my > el.y &&
+        my < el.y + el.h
+      ) {
+        sound('ui');
+        el.fn();
+        buttons = [];
+        return;
+      }
+    }
+
+    if (
+      mx > 36 && mx < 546 &&
+      my > 86 && my < 565
+    ) {
+      turning = false;
+      dragHead = mx;
+    }
   };
 
 })();
