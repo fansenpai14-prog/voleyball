@@ -2217,8 +2217,7 @@ function netRender(){
   BallPhysics.visualV42 = true;
 
   const HEIGHT = 0.92;
-  const NOTE = "V4.5 · Thêm 5 mẫu cầu thủ 3D";
-
+  const NOTE = "V4.7.1 · Ẩn bảng thể lực, bỏ va chạm đầu";
 ;(() => {
   // ===== SOFT BALL V4.3 =====
 
@@ -3889,6 +3888,60 @@ function netRender(){
     ) {
       turning = false;
       dragHead = mx;
+    }
+  };
+
+})();
+
+
+// ===== VOLLEY CLUB V4.7.1 =====
+
+;(() => {
+  if (BallPhysics.v471) return;
+  BallPhysics.v471 = true;
+
+  // Bỏ va chạm với đầu
+
+  const getVolumes = playerVolumes;
+
+  playerVolumes = function () {
+    return getVolumes().filter(part =>
+      part.r !== .387 &&
+      part.r !== .36
+    );
+  };
+
+  // Chỉ ẩn bảng thể lực
+
+  const renderHud = hud;
+
+  hud = function () {
+    const drawRect = rect;
+    const drawText = txt;
+
+    rect = function (x, y, w, h, ...args) {
+      if (
+        (x === 22 && y === 643 && w === 178) ||
+        (x === 35 && y === 674 && h === 9)
+      ) return;
+
+      return drawRect(x, y, w, h, ...args);
+    };
+
+    txt = function (label, x, y, ...args) {
+      if (
+        label === 'THỂ LỰC' ||
+        (x === 186 && y === 658)
+      ) return;
+
+      return drawText(label, x, y, ...args);
+    };
+
+    try {
+      return renderHud();
+    } finally {
+      rect = drawRect;
+      txt = drawText;
     }
   };
 
