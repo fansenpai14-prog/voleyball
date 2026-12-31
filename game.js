@@ -2209,3 +2209,82 @@ function netRender(){
     return t < 0 ? -1 : t / rate(p);
   };
 })();
+
+
+// VOLLEY CLUB V4.2
+;(() => {
+  if (BallPhysics.visualV42) return;
+  BallPhysics.visualV42 = true;
+
+  const HEIGHT = 0.92;
+  const NOTE = "V4.2 · Nhân vật thấp hơn 8% · Bỏ BAM và thử bóng 3D";
+
+  // Giảm chiều cao nhân vật 8%, giữ nguyên vùng chạm bóng
+  const oldAvatar = avatar;
+
+  avatar = function (
+    p, u, v, S, yaw, el = 0,
+    hero = false, headOnly = false
+  ) {
+    if (headOnly) {
+      return oldAvatar(p, u, v, S, yaw, el, hero, headOnly);
+    }
+
+    c.save();
+    c.translate(0, v);
+    c.scale(1, HEIGHT);
+    c.translate(0, -v);
+
+    try {
+      return oldAvatar(p, u, v, S, yaw, el, hero, headOnly);
+    } finally {
+      c.restore();
+    }
+  };
+
+  // Bỏ chữ BAM, giữ hiệu ứng đánh bóng
+  const oldTxt = txt;
+
+  txt = function (label, ...args) {
+    if (
+      /^BAM!?$/i.test(String(label).trim()) ||
+      label === "V4 · 3D"
+    ) return;
+
+    return oldTxt(label, ...args);
+  };
+
+  // Bỏ mục Thử bóng 3D
+  const oldBtn = btn;
+
+  btn = function (x, y, w, h, label, fn, ...args) {
+    if (
+      label === "Thử bóng 3D" ||
+      fn === BallLab.open
+    ) return;
+
+    return oldBtn(x, y, w, h, label, fn, ...args);
+  };
+
+  // Ghi chú cập nhật ở góc dưới bên phải
+  function updateNote() {
+    oldTxt(
+      NOTE, 1264, 706, 11,
+      white, "right", 700, ink, 2.5
+    );
+  }
+
+  const oldHome = home;
+
+  home = function () {
+    oldHome();
+    updateNote();
+  };
+
+  const oldHud = hud;
+
+  hud = function () {
+    oldHud();
+    updateNote();
+  };
+})();
