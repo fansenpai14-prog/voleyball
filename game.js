@@ -5999,3 +5999,189 @@ function netRender(){
     return banner0(label,y,...rest);
   };
 })();
+
+
+// VOLLEY CLUB V4.14 — Dán một lần vào cuối game.js V4.13
+;(() => {
+  if (BallPhysics.v414) return;
+  BallPhysics.v414 = true;
+
+  // Vị trí trong trận giữ nguyên. Chỉ dùng bản sao để vẽ khung hình.
+  const tick0=tick, apply0=netApply, setup0=setup, scene0=frameScene;
+  const previous=[], poses=[];
+  let arrival=0, span=50;
+  const fields=['x','y','z','vx','vz','step','wind','load','preparing'];
+  const deltaAngle=(a,b)=>atan2(sin(b-a),cos(b-a));
+  const ease=(h,k)=>1-exp(-k*h);
+  const smooth=x=>{x=cut(x);return x*x*(3-2*x)};
+
+  function reset() {
+    previous.length=poses.length=0;
+    portraits.clear();
+    arrival=0; span=50;
+  }
+  setup=function(...args) {
+    reset();
+    return setup0(...args);
+  };
+  tick=function() {
+    if (!auto && players && phase!=='end' && phase!=='menu') {
+      for (const p of players) {
+        const q=previous[p.ai] ||= {};
+        for (const k of fields) q[k]=p[k];
+        q.yaw=p.yaw;
+      }
+    }
+    return tick0();
+  };
+
+  // Nhận ảnh chụp trạng thái từ chủ phòng và bỏ qua gói cũ.
+  netApply=function(m) {
+    const before=online.received, was=phase, t=performance.now(), old=players;
+    const first=!online.started || scene==='home' || scene==='setup' ||
+      !me || me.ai!==online.slot || m.elapsed<elapsed-.5;
+    const result=apply0(m);
+    if (before===online.received) return result;
+    if (first || (phase==='serve' && was!=='serve') || t-arrival>220) {
+      reset();
+    } else {
+      const f=cut((t-arrival)/span);
+      for (const p of old) previous[p.ai]=sample(p,f);
+      span=cut(.75*span+.25*(t-arrival),35,85);
+    }
+    arrival=t;
+    return result;
+  };
+
+  function sample(p,f) {
+    const id=p.ai, q={...p}, a=previous[id];
+    const warp=a && (dist(p,a)>1.85 || abs(p.y-a.y)>1.7 || p.step<a.step-.01);
+    if (a && !warp) {
+      for (const k of fields) q[k]=a[k]+(p[k]-a[k])*f;
+      q.yaw=a.yaw+deltaAngle(a.yaw,p.yaw)*f;
+    }
+    if (warp) poses[id]=null;
+    return q;
+  }
+  function show(p,f,h) {
+    const id=p.ai, q=sample(p,f), v=hypot(q.vx,q.vz);
+    const state=poses[id] ||= {
+      shown:q, phase:p.ai*1.71, yaw:q.yaw, speed:v,
+      forward:1, lateral:0, foot:0, sink:0, lift:0
+    };
+    const last=state.shown;
+    const contact=p.down>0 || p.exhausted || (p.pose>0 && p.impact && p.duration-p.pose<.17);
+    state.yaw+=deltaAngle(state.yaw,q.yaw)*(contact?1:ease(h,25));
+    state.speed+=(v-state.speed)*ease(h,v>state.speed?23:16);
+    if (v<.02 && state.speed<.035) state.speed=0;
+    if (v>.1) {
+      const side=(q.vx*cos(state.yaw)-q.vz*sin(state.yaw))/v;
+      const front=(q.vx*sin(state.yaw)+q.vz*cos(state.yaw))/v;
+      state.forward+=(front-state.forward)*ease(h,21);
+      state.lateral+=(side-state.lateral)*ease(h,21);
+    }
+    // Nhịp bước theo quãng đường, có giới hạn khi chạy nước rút.
+    const distance=dist(q,last);
+    if (!p.exhausted && p.down<=0 && q.y<.15 && last.y<.15)
+      state.phase=(state.phase+min(distance*2.18,h*15.4))%TAU;
+    state.shown=q;
+    const out={...q,yaw:state.yaw,step:state.phase};
+    const speed=cut(state.speed/6);
+    state.foot=speed*(1-smooth(q.y/.52));
+    state.lift=smooth(q.y/.55);
+    const land=cut(1-p.land/.205);
+    state.sink=.086*sin(PI*land)**2 + .033*state.foot*cos(state.phase)**2;
+    return out;
+  }
+
+  frameScene=function(delta) {
+    if (!players || !me || auto || scene!=='match') return scene0(delta);
+    const h=cut(delta,0,.1);
+    const f=online.mode==='guest'?cut((performance.now()-arrival)/span):cut(carry/dt);
+    const original=players, local=me, srv=server, oldPlan=plan;
+    const views=players.map(p=>show(p,f,h));
+    const find=p=>p && views.find(q=>q.ai===p.ai);
+    try {
+      players=views; me=find(local); server=find(srv);
+      if (plan) plan={...plan,r:find(plan.r),wall:find(plan.wall),partner:find(plan.partner)};
+      return scene0(delta);
+    } finally {
+      players=original; me=local; server=srv; plan=oldPlan;
+    }
+  };
+
+  // Khớp chân, vung tay và hạ trọng tâm khi chạm đất.
+  const avatar0=avatar, start0=toon.start, rod0=toon.rod, blob0=toon.blob;
+  let gait=null;
+  function start(s,yaw,el,tilt,lift,bend,squash,neck,chin,look) {
+    const d=gait, p=d.p;
+    const oldStep=.035*abs(sin(p.step))*cut(hypot(p.vx,p.vz)/6);
+    const oldLand=.095*cut(p.land/.2);
+    const extra=d.s.sink-(p.y>0?0:oldStep+oldLand);
+    const lean=.125*d.s.foot*d.s.forward-.12*cut(hypot(p.vx,p.vz)/6);
+    return start0(s,yaw,el,tilt,lift,bend+lean,squash+extra,
+      neck-extra,chin+lean*.89,look);
+  }
+  function leg(side) {
+    const {p,s}=gait;
+    const stride=side*sin(s.phase)*s.foot;
+    const up=max(0,side*cos(s.phase))**1.65*s.foot;
+    const flex=s.lift*(side===1?.92:.48);
+    const charge=max(p.wind,p.load,p.preparing);
+    const sink=s.sink+(p.y>0?0:.19*charge);
+    const x=stride*s.lateral, z=stride*s.forward;
+    return {
+      hip:[side*.113,.521-sink,0],
+      knee:[side*(.143+.046*charge)+.052*x,
+        .328-.52*sink+.071*flex+.068*up,
+        .125*z+.112*charge+.074*flex+.026+.053*up],
+      foot:[side*(.133+.07*flex+.062*charge)+.105*x,
+        .067+.146*up+.19*flex,.342*z-.35*flex-.035*charge]
+    };
+  }
+  function rod(A,B,r,t,color,id,mode=0,axial=false) {
+    if (!mode && (id===2 || id===4)) {
+      const l=gait.legs[id];
+      if (r===.066) {A=l.hip;B=l.knee}
+      else if (r===.052) {A=l.knee;B=l.foot}
+    }
+    return rod0(A,B,r,t,color,id,mode,axial);
+  }
+  function blob(x,y,z,w,h,d,color,id,mode=0) {
+    const {p,s,legs}=gait;
+    if (!mode && (id===2 || id===4)) [x,y,z]=legs[id].knee;
+    if (!mode && id===5) {
+      [x,y,z]=legs[x<0?2:4].foot;
+      z+=.038;
+    }
+    if ((id===10 || id===11) && p.pose<=0 && p.load<=.01 &&
+        !p.preparing && !p.wind && !p.y && !(phase==='serve' && p===server)) {
+      const side=id===10?1:-1, swing=side*sin(s.phase-.19)*s.foot;
+      x=side*(.405+.026*s.foot)-.05*swing*s.lateral;
+      y=.77+.105*s.foot+.072*swing*swing+.032*side*cos(s.phase)*s.foot;
+      z=.052-.31*swing*s.forward;
+    }
+    return blob0(x,y,z,w,h,d,color,id,mode);
+  }
+  avatar=function(p,...args) {
+    const s=p.s && poses[p.ai];
+    if (!s || scene!=='match' || auto || p.down>0 || p.exhausted ||
+        (s.speed<.035 && !p.land && !p.y && !s.foot))
+      return avatar0(p,...args);
+    const frame=portraits.get(p.ai);
+    if (frame) {
+      const interval=p===me?0:args[2]>58?.022:.032;
+      if (time-frame.at>=interval-1e-5) {
+        frame.at=-Infinity;
+        frame.cacheKey=null;
+      }
+    }
+    gait={s,p,legs:{}};
+    gait.legs[2]=leg(-1); gait.legs[4]=leg(1);
+    toon.start=start; toon.rod=rod; toon.blob=blob;
+    try {return avatar0(p,...args)}
+    finally {
+      toon.start=start0; toon.rod=rod0; toon.blob=blob0; gait=null;
+    }
+  };
+})();
