@@ -7239,3 +7239,37 @@ function netRender(){
       : draw(s,x,y,...args);
   }
 })();
+
+
+// Volley Club V4.23
+;(() => {
+  if (BallPhysics.v423) return;
+  BallPhysics.v423 = true;
+
+  const hit = touch;
+  touch = (p, k, ...args) => {
+    if (auto || p !== me || phase !== 'live' || k !== 'bump' || !hold)
+      return hit(p, k, ...args);
+
+    // Dùng lực đang tích. Nếu chưa chạm bóng thì tiếp tục giữ.
+    hold = false;
+    let ok = false;
+    try {
+      ok = hit(p, k, ...args);
+      return ok;
+    } finally {
+      if (!ok) hold = true;
+    }
+  };
+
+  for (const key of ['fillText', 'strokeText']) {
+    const draw = c[key].bind(c);
+    c[key] = (s, x, y, ...args) => {
+      if (y === 706 && (x === 1262 || x === 1264))
+        return draw('V4.23 · Giữ chuột trái tự đỡ bóng', 1260, y, ...args);
+      if (s === 'Bấm để đỡ hoặc đập khi nhảy')
+        s = 'Giữ để đỡ, thả khi nhảy để đập';
+      return draw(s, x, y, ...args);
+    };
+  }
+})();
