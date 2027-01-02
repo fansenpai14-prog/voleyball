@@ -7086,3 +7086,156 @@ function netRender(){
     };
   }
 })();
+
+
+// Volley Club V4.22 · Dán một lần vào cuối game.js sau V4.21
+;(() => {
+  if (BallPhysics.v422) return;
+  BallPhysics.v422 = true;
+  const show = displayPlayer, reset = setup, tracks = [];
+  setup = function (...args) {
+    tracks.length = 0;
+    return reset(...args);
+  };
+
+  // Bụi nằm trên sân tại điểm đạp chân, kể cả khi đổi hướng.
+  function dust(q) {
+    if (!q.clouds.length) return;
+    c.save();
+    for (let i=q.clouds.length-1; i>=0; i--) {
+      const d=q.clouds[i], f=(time-d.at)/.37;
+      if (f>=1) { q.clouds.splice(i,1); continue; }
+      const [x,y,k]=P(d.x-d.dx*f,.05+.16*f,d.z-d.dz*f);
+      const r=k*(.056+.067*sin(PI*f))*(1-.42*f);
+      c.globalAlpha=.93*(1-f*f);
+      for (let j=-1; j<=1; j++) {
+        const a=j ? .81 : 1;
+        oval(x+j*r*.83,y+(j ? .12 : -.38)*r,r*a,r*a*.94,'#fffefd');
+      }
+    }
+    c.restore();
+  }
+
+  function move(p,free) {
+    let q=tracks[p.ai];
+    if (!q || time-q.at>.2 || dist(p,q)>1.65 || q.team!==p.s || q.kit!==p.kit.model ||
+        (phase==='serve' && q.last!==phase))
+      q=tracks[p.ai]={x:p.x,z:p.z,team:p.s,kit:p.kit.model,at:time,step:p.ai*1.71,
+        speed:0,brake:0,dx:sin(p.yaw),dz:cos(p.yaw),clouds:[]};
+    q.last=phase;
+    const h=time-q.at, d=dist(p,q);
+    if (h<=0) return q;
+    const ground=!p.y && !p.vy && p.down<=0 && !p.exhausted;
+    const speed=ground ? min(9.5,d/h) : 0;
+    if (d>.0001 && speed>.45) {
+      const k=1-exp(-h*26);
+      q.dx+=((p.x-q.x)/d-q.dx)*k;
+      q.dz+=((p.z-q.z)/d-q.dz)*k;
+    }
+    const prev=q.step, fast=cut((speed-6)/3);
+    q.speed+=(speed-q.speed)*(1-exp(-h*(speed>q.speed?24:15)));
+    q.brake+=(cut((q.speed-speed)/2.9)-q.brake)*(1-exp(-h*18));
+    q.step+=min(d*2.67,h*(15.8+fast*3.3))*(ground?1:0);
+    if (free && speed>3.1 && floor((prev+.96)/PI)!==floor((q.step+.96)/PI)) {
+      const side=sin(q.step)>0 ? 1 : -1;
+      q.clouds.push({x:p.x-.18*q.dx+.12*q.dz*side,z:p.z-.18*q.dz-.12*q.dx*side,
+        dx:q.dx*.14,dz:q.dz*.14,at:time});
+    }
+    q.x=p.x; q.z=p.z; q.at=time;
+    return q;
+  }
+
+  // Chỉ dựng dáng chạy trên bản sao hiển thị. Các ô 0–7 dành cho dáng gốc.
+  displayPlayer = function (p) {
+    if (auto || scene!=='match') return show(p);
+    const free=!p.y && !p.vy && p.land<=0 && p.down<=0 && !p.exhausted && p.pose<=0 &&
+      !p.wind && !p.load && !p.preparing && !(p===server && (phase==='serve'||phase==='toss'));
+    const q=move(p,free);
+    dust(q);
+    if (!free || (q.speed<.06 && q.brake<.02 && hypot(p.vx,p.vz)<.1)) return show(p);
+
+    const run=cut(q.speed/5.9), fast=cut((q.speed-6)/3), a=q.step;
+    const f=q.dx*sin(p.yaw)+q.dz*cos(p.yaw);
+    const l=q.dx*cos(p.yaw)-q.dz*sin(p.yaw);
+    const angle=(.28*run+.09*fast+.34*q.brake)*f;
+    const ct=cos(angle), st=sin(angle);
+    const dip=.105*q.brake-run*(.012+.036*cos(a*2));
+    const hy=(.521-dip)*ct, hz=(.521-dip)*st;
+    const local=(x,y,z)=>[x,y*ct+z*st,z*ct-y*st];
+
+    // Hai chân lệch nửa chu kỳ. Gót co lên sau, bàn chân trụ sát mặt sân.
+    function leg(side) {
+      const t=side*cos(a), swing=side*sin(a), up=max(0,t);
+      const back=run*((.29+.047*fast)*swing-(.31+.025*fast)*up);
+      const x=side*.133+back*l*.52;
+      const y=.067+run*((.072+.024*fast)*cut(1+3.5*t)+(.17+.14*abs(f)+.031*fast)*up**1.65);
+      const dy=hy-y;
+      // Giới hạn tầm với để đầu gối không duỗi cứng hoặc gập ngược.
+      const reach=sqrt(max(.018,(.47-.08*up)**2-dy*dy-(x-side*.113)**2));
+      const dz=cut(back*f-hz*.42*(1-up),-reach,reach), z=hz+dz;
+      const len=hypot(dy,dz);
+      const bend=sqrt(max(0,.239**2-len*len/4))/max(.06,len);
+      const blend=cut(run+q.brake*2);
+      return {
+        hip:local(.113*side,hy,hz),
+        knee:local(side*.143+back*l*.25,
+          .328+blend*((y+hy)*.5+dz*bend-.328),
+          .026+blend*((z+hz)*.5+dy*bend-.026)),
+        foot:local(x,y,z),
+        shoe:local(x,y,z+.038)
+      };
+    }
+    const legs={2:leg(-1),4:leg(1)};
+    const view={...p,ai:p.ai+8,vx:0,vz:0,step:a};
+    const cache=portraits.get(view.ai);
+    if (cache && (p===me || time-cache.at>=.03)) {
+      cache.at=-Infinity;
+      cache.cacheKey=null;
+    }
+    const {start,rod,blob}=toon;
+    toon.start=(s,yaw,el)=>{
+      start(s,yaw,el,angle,0,0,dip,1.56-dip+.012*sin(time*3+p.ai*1.6),
+        0,-angle*.48);
+    };
+    toon.rod=(A,B,r,t,col,id,mode,axis)=>{
+      if (!mode && legs[id]) {
+        const j=legs[id];
+        if (r===.066) { A=j.hip; B=j.knee; }
+        if (r===.052) { A=j.knee; B=j.foot; }
+      }
+      return rod(A,B,r,t,col,id,mode,axis);
+    };
+    toon.blob=(x,y,z,w,h,d,col,id,mode)=>{
+      if (!mode && legs[id]) [x,y,z]=legs[id].knee;
+      if (!mode && id===5) [x,y,z]=legs[x<0?2:4].shoe;
+      if (mode===1 && (id===10 || id===11)) {
+        const side=id===10?1:-1, arm=side*sin(a-.69)*run;
+        x=side*(.405+.026*run)-.084*arm*l;
+        y=.77+.094*run+.117*arm*arm;
+        z=.052-(.39+.06*fast)*arm*f;
+      }
+      return blob(x,y,z,w,h,d,col,id,mode);
+    };
+    c.save();
+    try {
+      if (abs(l)>.01) {
+        const [u,v]=P(p.x,0,p.z);
+        const yaw=p.yaw+(me.s<0?PI:0)-atan2(cam.x-me.s*p.x,cam.z-me.s*p.z);
+        c.translate(u,v);
+        c.rotate(.21*run*l*cos(yaw));
+        c.translate(-u,-v);
+      }
+      return show(view);
+    } finally {
+      c.restore();
+      Object.assign(toon,{start,rod,blob});
+    }
+  };
+
+  for (const key of ['fillText','strokeText']) {
+    const draw=c[key].bind(c);
+    c[key]=(s,x,y,...args)=>y===706 && (x===1262 || x===1264)
+      ? draw('V4.22 · Dáng chạy và bụi chân',1260,y,...args)
+      : draw(s,x,y,...args);
+  }
+})();
