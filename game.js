@@ -7273,3 +7273,55 @@ function netRender(){
     };
   }
 })();
+
+
+// Volley Club V4.24
+;(() => {
+  if (BallPhysics.v424) return;
+  BallPhysics.v424 = true;
+
+  const hit = touch, parts = playerVolumes;
+
+  touch = (p, k, ...args) => {
+    if (!auto && p === me && phase === 'live' && k === 'bump') {
+      if (p.wind > 0 || p.y > 0 || p.vy > 0)
+        return false;
+
+      const reach = 1.5 + Math.max(0, -b.vy) * dt;
+
+      if (hold && (b.y - p.y > reach ||
+          (owner === p.s && b.vy > 0)))
+        return false;
+    }
+
+    return hit(p, k, ...args);
+  };
+
+  playerVolumes = () => parts().filter(part => {
+    const p = part.player;
+    if (!p || p.down > 0) return true;
+
+    const jumping =
+      p.wind > 0 || p.y > 0 || p.vy > 0;
+
+    const follow =
+      last === p && action === 'spike' && age < .15;
+
+    if ((!jumping && !follow) || !human(p))
+      return true;
+
+    return p.pose > 0 &&
+      p.motion === 'block' &&
+      part.y > p.y + 2;
+  });
+
+  for (const key of ['fillText', 'strokeText']) {
+    const draw = c[key].bind(c);
+
+    c[key] = (s, x, y, ...args) =>
+      y === 706 && (x === 1262 || x === 1264)
+        ? draw('V4.24 · Chống dính bóng khi nhảy',
+            1260, y, ...args)
+        : draw(s, x, y, ...args);
+  }
+})();
