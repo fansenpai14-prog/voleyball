@@ -6980,3 +6980,109 @@ function netRender(){
     };
   }
 })();
+
+
+// VOLLEY CLUB V4.21
+;(() => {
+  if (BallPhysics.v421) return;
+  BallPhysics.v421 = true;
+
+  const send = netAction, toss0 = tossVelocity;
+  const hit = touch, launch = strike;
+  let power = null;
+
+  netAction = (k,on) => {
+    if (k !== 0) return send(k,on);
+    if (online.mode === 'guest')
+      netSafeSend(online.conn,{t:'action',k:0,on});
+  };
+
+  tossVelocity = (p,f) => p === server && human(p)
+    ? {
+        vx:p.s*(.1+.09*f),
+        vy:8.15+7.75*f,
+        vz:-p.s*(.05+.018*f)
+      }
+    : toss0(p,f);
+
+  primary = on => {
+    if (!me || me.exhausted) return;
+    if (online.mode === 'guest') return netAction(0,on);
+
+    if (phase === 'serve' && me === server) {
+      if (on) {
+        prep = true;
+        tossForce = 0;
+      } else if (prep) {
+        toss(tossForce);
+      }
+      return;
+    }
+
+    if (phase !== 'live' &&
+        !(phase === 'toss' && me === server)) return;
+
+    if (on) {
+      hold = true;
+      left = charge = 0;
+    } else if (hold) {
+      hold = false;
+      left = me.y || me.vy ? 1.5*dt : .13;
+    }
+  };
+
+  touch = (p,k,...args) => {
+    if (auto || p !== me ||
+        (k !== 'spike' && k !== 'bump'))
+      return hit(p,k,...args);
+
+    if (hold) return false;
+
+    power = cut(charge);
+    try {
+      return hit(p,k,...args);
+    } finally {
+      power = null;
+    }
+  };
+
+  strike = (t,sec,bend,k,f) => {
+    if (power !== null) {
+      sec *= k === 'bump'
+        ? .88+.22*power
+        : 1.25-.25*power;
+      f = .3+.7*power;
+    }
+    return launch(t,sec,bend,k,f);
+  };
+
+  for (const key of ['fillText','strokeText']) {
+    const draw = c[key].bind(c);
+
+    c[key] = (s,x,y,...args) => {
+      if (y === 706 && (x === 1262 || x === 1264))
+        return draw(
+          'V4.21 · Giữ chuột trái lấy lực',
+          1260,y,...args
+        );
+
+      if (scene === 'help' && y === 498 && x === 332)
+        s = 'Giữ rồi thả để tung bóng. Giữ lần nữa và thả để phát.';
+
+      if (s === 'Bấm để đỡ hoặc đập khi nhảy')
+        s = 'Giữ lấy lực, thả để đánh';
+
+      if (x === 640 && y === 653 &&
+          me === server && !me?.exhausted) {
+        if (phase === 'serve')
+          s = 'Giữ rồi thả để tung bóng · ' +
+              Math.ceil(15-clock)+'s';
+
+        if (phase === 'toss')
+          s = 'Giữ lấy lực, thả để phát';
+      }
+
+      return draw(s,x,y,...args);
+    };
+  }
+})();
